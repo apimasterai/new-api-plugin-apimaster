@@ -4,12 +4,12 @@
 
 ## 渠道配置
 
-1. 使用 Root 账号登录 New API v1.0.0-rc.52 或兼容的更新版本。在**任务插件 → 上传插件**中导入 [v1.0.0 源码](https://raw.githubusercontent.com/apimasterai/new-api-plugin-apimaster/v1.0.0/plugin.js)并启用。
+1. 使用 Root 账号登录 New API v1.0.0-rc.52 或兼容的更新版本。在**任务插件 → 上传插件**中导入 [v1.0.1 源码](https://raw.githubusercontent.com/apimasterai/new-api-plugin-apimaster/v1.0.1/plugin.js)并启用。
 2. 打开**渠道**，新增渠道并在**插件**分类中选择 **APIMaster**。
 3. 在渠道凭据中填入 [APIMaster API Key](https://apimaster.ai/console/keys)，选择调用分组，保留默认 API 地址。
 4. 保存后获取该 Key 可用的模型，按需启用。如果要在自己的 New API 实例中向用户计费，请设置对应的模型价格。
 
-预填模型是 APIMaster 目录中的示例。模型可用性取决于 Key 的权限和当前目录，需要时可重新获取模型列表。
+预填模型为 GPT-6.2 Astra（`gpt-6.2-astra`）和 GPT-6.2 Sol（`gpt-6.2-sol`）。模型可用性取决于 Key 的权限和当前目录，需要时可重新获取模型列表。
 
 ## 接口与计费
 
@@ -26,7 +26,7 @@ New API 根据返回的输入和输出 token 用量执行本地计费。若向�
 curl --fail-with-body 'https://your-new-api.example/v1/chat/completions' \
   -H "Authorization: Bearer ${NEW_API_CLIENT_KEY}" \
   -H 'Content-Type: application/json' \
-  -d '{"model":"deepseek-v4-flash","messages":[{"role":"user","content":"Reply with OK."}]}'
+  -d '{"model":"gpt-6.2-sol","messages":[{"role":"user","content":"Reply with OK."}],"reasoning_effort":"none","max_completion_tokens":64}'
 ```
 
 ## 安全

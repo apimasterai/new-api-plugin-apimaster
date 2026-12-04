@@ -1,19 +1,15 @@
 ---
 changelogVersion: 1
 plugin: apimasterai_apimaster
-version: 1.0.0
+version: 1.0.1
 locale: en
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
 
-## [1.0.0]
+## [1.0.1]
 
-### Added
+### Changed
 
-- Add APIMaster model discovery and OpenAI-compatible chat, including streaming.
-
-### Security
-
-- Send channel requests only to two fixed APIMaster HTTPS endpoints.
+- Prefill GPT-6.2 Astra and GPT-6.2 Sol when setting up a new APIMaster channel.

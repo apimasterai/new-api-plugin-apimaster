@@ -8,12 +8,12 @@ Add APIMaster as an OpenAI-compatible chat provider in your own New API gateway.
 
 ## Channel setup
 
-1. Sign in as Root to New API v1.0.0-rc.52 or a compatible later version. In **Task Plugins → Upload Plugin**, import the [v1.0.0 source](https://raw.githubusercontent.com/apimasterai/new-api-plugin-apimaster/v1.0.0/plugin.js), then enable it.
+1. Sign in as Root to New API v1.0.0-rc.52 or a compatible later version. In **Task Plugins → Upload Plugin**, import the [v1.0.1 source](https://raw.githubusercontent.com/apimasterai/new-api-plugin-apimaster/v1.0.1/plugin.js), then enable it.
 2. Open **Channels**, add a channel, and select **APIMaster** under **Plugin**.
 3. Enter an [APIMaster API key](https://apimaster.ai/console/keys) in the channel credential field and choose a group. Keep the default API address.
 4. Save the channel, fetch the models available to that key, and enable the models you want. Set their prices in your New API instance if you bill your own users.
 
-The prefilled model IDs are examples from the APIMaster catalog. Availability depends on your key and can change. Fetch the model list again if you change key restrictions or need a different model.
+The prefilled models are GPT-6.2 Astra (`gpt-6.2-astra`) and GPT-6.2 Sol (`gpt-6.2-sol`). Availability depends on your key and can change. Fetch the model list again if you change key restrictions or need a different model.
 
 ## Endpoints and usage
 
@@ -30,7 +30,7 @@ Send requests to your own New API instance with its client key. Keep your APIMas
 curl --fail-with-body 'https://your-new-api.example/v1/chat/completions' \
   -H "Authorization: Bearer ${NEW_API_CLIENT_KEY}" \
   -H 'Content-Type: application/json' \
-  -d '{"model":"deepseek-v4-flash","messages":[{"role":"user","content":"Reply with OK."}]}'
+  -d '{"model":"gpt-6.2-sol","messages":[{"role":"user","content":"Reply with OK."}],"reasoning_effort":"none","max_completion_tokens":64}'
 ```
 
 ## Security
