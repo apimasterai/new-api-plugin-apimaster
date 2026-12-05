@@ -4,35 +4,47 @@ translations:
 ---
 # APIMaster for New API
 
-Add APIMaster as an OpenAI-compatible chat provider in your own New API gateway.
+Use APIMaster for text, images and video from one New API channel. The plugin handles the protocols listed below using the models your APIMaster key can access.
 
-## Channel setup
+## Setup
 
-1. Sign in as Root to New API v1.0.0-rc.52 or a compatible later version. In **Task Plugins → Upload Plugin**, import the [v1.0.1 source](https://raw.githubusercontent.com/apimasterai/new-api-plugin-apimaster/v1.0.1/plugin.js), then enable it.
-2. Open **Channels**, add a channel, and select **APIMaster** under **Plugin**.
-3. Enter an [APIMaster API key](https://apimaster.ai/console/keys) in the channel credential field and choose a group. Keep the default API address.
-4. Save the channel, fetch the models available to that key, and enable the models you want. Set their prices in your New API instance if you bill your own users.
+In New API v1.0.0-rc.52 or a compatible later version, sign in as Root, install APIMaster from the Community plugin marketplace with code **80243969**, and enable it. On a test gateway, import this release's plugin.js through **Task Plugins → Upload Plugin**.
 
-The prefilled models are GPT-6.2 Astra (`gpt-6.2-astra`) and GPT-6.2 Sol (`gpt-6.2-sol`). Availability depends on your key and can change. Fetch the model list again if you change key restrictions or need a different model.
+Create a Task Plugin channel, choose APIMaster, and save it with an [APIMaster API key](https://apimaster.ai/console/keys) and the desired New API group. Keep https://apimaster.ai as the channel Base URL. Fetch the model list to enable eligible models in bulk. Model access depends on the key and available upstream routes. Check the protocol table before choosing a manufacturer SDK.
 
-## Endpoints and usage
-
-| Method and path | Behavior |
+| Client format | Endpoint on your New API gateway |
 | --- | --- |
-| `GET /v1/models` | Lets the channel administrator discover the APIMaster models available to the configured key. Clients see the models enabled for their own New API key. |
-| `POST /v1/chat/completions` | Runs OpenAI-compatible chat with JSON or streaming responses. |
+| OpenAI text and embeddings | `/v1/chat/completions`, `/v1/responses`, `/v1/embeddings` |
+| Anthropic Messages | `/v1/messages` |
+| Google Gemini text | `/v1beta/models/MODEL:generateContent` |
+| OpenAI image | `/v1/images/generations`, `/v1/images/edits` |
+| APIMaster async image and Midjourney | `/v1/images/generations/async`, `/v1/images/edits/async`, `/v1/midjourney/generations`. Query `GET /apimaster/tasks/TASK_ID`. |
+| Gemini native image | `/apimaster/gemini/v1beta/models/MODEL:generateContent` |
+| OpenAI video | `POST /v1/videos`, `GET /v1/videos/TASK_ID`, and `GET /v1/videos/TASK_ID/content` |
+| APIMaster video | `POST /v1/videos/generations` or `POST /v1/video/generations`. Query `GET /v1/video/generations/TASK_ID`. |
+| Volcengine Ark Seedance | `/apimaster/ark/contents/generations/tasks` and its task-ID query |
+| Kling text-to-video and image-to-video | `/apimaster/kling/v1/videos/text2video` or `image2video`, then the corresponding path with the task ID |
+| MiniMax-H3 V2 | `/apimaster/minimax/v2/video_generation` and `/apimaster/minimax/v2/query/video_generation/TASK_ID` |
+| xAI Grok Imagine Video 1.5 | `/apimaster/xai/v1/videos/generations` and `GET /apimaster/xai/v1/videos/REQUEST_ID` |
+| Alibaba Wan 3 | `/apimaster/wan/api/v1/services/aigc/video-generation/video-synthesis` and `/apimaster/wan/api/v1/tasks/TASK_ID` |
+| Vidu Q4 | `/apimaster/vidu/ent/v2/` with `text2video`, `img2video`, `start-end2video` or `reference2video`, then `tasks/TASK_ID/creations` |
 
-New API uses the returned prompt and completion token counts for its local billing. Check model and cache rates in your gateway if you charge downstream users. APIMaster bills upstream usage to the account that owns the APIMaster key.
+For manufacturer SDKs, set the API base URL to the corresponding prefix on your New API gateway. For example, an Ark SDK can use https://gateway.example/apimaster/ark in place of its original Ark base URL. Clients use New API downstream keys for authentication. Supported fields depend on the APIMaster model. Manufacturer-only operations, such as xAI video extension, are outside the listed routes.
 
-Send requests to your own New API instance with its client key. Keep your APIMaster key in the channel configuration.
+    curl --fail-with-body 'https://gateway.example/v1/images/generations' \
+      -H 'Authorization: Bearer sk-...' -H 'Content-Type: application/json' \
+      -d '{"model":"gpt-image-2","prompt":"A blue paper kite on a white background","size":"1024x1024","n":1}'
 
-```bash
-curl --fail-with-body 'https://your-new-api.example/v1/chat/completions' \
-  -H "Authorization: Bearer ${NEW_API_CLIENT_KEY}" \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"gpt-6.2-sol","messages":[{"role":"user","content":"Reply with OK."}],"reasoning_effort":"none","max_completion_tokens":64}'
-```
+OpenAI image editing accepts multipart uploads. See the [APIMaster image API](https://apimaster.ai/docs/en/api/images) and [video API](https://apimaster.ai/docs/en/api/videos) for model-specific options.
 
-## Security
+## Seedance references
 
-The plugin declares two fixed HTTPS routes at `apimaster.ai`. New API handles authentication, transport, and credential storage. The plugin defines no runtime hooks and sends no telemetry. Prefer a dedicated API key with a spending limit and only the models you need. Use IP restrictions if your New API deployment has stable egress.
+Submit a new review batch to `POST /v1/seedance2/private-avatar/assets`, then check `GET /apimaster/assets/reviews/TASK_ID`. Copy the returned reference into a supported video media field. New API verifies that the review task and generation request belong to the same downstream user and pins the upstream channel. Shared asset group browsing and owner verification remain APIMaster account operations.
+
+## Billing, retries and credentials
+
+Text billing uses the host's protocol accounting. For media prices in New API, `requests` counts work items, `image_count` counts requested or delivered images, `requested_seconds` records a positive explicit request duration, and `billable_seconds` is available only when APIMaster returns it on completion. Review submissions report zero work items. Configure the local models' prices or expressions to match your tariff. The channel credential's APIMaster wallet is billed independently.
+
+Keep the gateway task ID after acceptance and continue polling it. The upstream idempotency key is scoped to the gateway task. Submitting a new gateway request can start separate paid work.
+
+The plugin uses fixed APIMaster HTTPS paths for credentialed requests. It keeps caller-selected callbacks, upstream addresses and credentials out of media requests. Result downloads use New API's ownership checks or signed artifact links. Use a dedicated APIMaster channel key with scoped models and spending limits.

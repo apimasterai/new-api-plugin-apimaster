@@ -1,25 +1,936 @@
 export const meta = {
-  apiVersion: 1,
-  key: "apimasterai_apimaster",
-  name: { en: "APIMaster", "zh-CN": "APIMaster" },
-  description: {
-    en: "OpenAI-compatible chat and model discovery via APIMaster",
-    "zh-CN": "通过 APIMaster 接入 OpenAI 兼容聊天和模型列表"
+  "apiVersion": 1,
+  "key": "apimasterai_apimaster",
+  "name": {
+    "en": "APIMaster",
+    "zh-CN": "APIMaster"
   },
-  version: "1.0.1",
-  author: { name: "APIMaster", url: "https://github.com/apimasterai" },
-  website: "https://apimaster.ai",
-  baseUrl: "https://apimaster.ai",
-  allowedHosts: ["apimaster.ai"],
-  models: ["gpt-6.2-astra", "gpt-6.2-sol"],
-  relay: [
+  "description": {
+    "en": "Chat, image and video generation through APIMaster",
+    "zh-CN": "通过 APIMaster 接入聊天、图片和视频生成"
+  },
+  "version": "1.1.0",
+  "author": {
+    "name": "APIMaster",
+    "url": "https://github.com/apimasterai"
+  },
+  "website": "https://apimaster.ai",
+  "baseUrl": "https://apimaster.ai",
+  "allowedHosts": [
+    "apimaster.ai"
+  ],
+  "models": [
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-image-2",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+    "gemini-3.1-flash-image-preview",
+    "gemini-nano-banana-2.1",
+    "grok-imagine-image-2.0",
+    "doubao-seedream-5-0-pro-260628",
+    "midjourney-v8.2",
+    "midjourney-niji-7",
+    "seedance-2.0",
+    "seedance-2.0-fast",
+    "seedance-2.0-mini",
+    "seedance-2.5",
+    "kling-v3-motion-control",
+    "kling-v4",
+    "kling-v4-flash",
+    "MiniMax-H3",
+    "grok-imagine-video-1.5",
+    "magi-2",
+    "vidu-video-q4-preview",
+    "pixverse-video-v6.0",
+    "pixverse-video-c1",
+    "wan3.0-video",
+    "wan3.0-video-prime",
+    "veo-3.1-generate-preview",
+    "veo-3.1-fast-generate-preview",
+    "veo-3.1-lite-generate-preview"
+  ],
+  "fetchMode": "per_task",
+  "auth": "api_key",
+  "protocols": [
+    "openai_image",
+    "openai_video"
+  ],
+  "relay": [
     {
-      incoming_path: "/v1/models",
-      upstream_path: "https://apimaster.ai/v1/models"
+      "incoming_path": "/v1/models",
+      "upstream_path": "https://apimaster.ai/v1/models"
     },
     {
-      incoming_path: "/v1/chat/completions",
-      upstream_path: "https://apimaster.ai/v1/chat/completions"
+      "incoming_path": "/v1/chat/completions",
+      "upstream_path": "https://apimaster.ai/v1/chat/completions"
+    },
+    {
+      "incoming_path": "/v1/responses",
+      "upstream_path": "https://apimaster.ai/v1/responses"
+    },
+    {
+      "incoming_path": "/v1/messages",
+      "upstream_path": "https://apimaster.ai/v1/messages"
+    },
+    {
+      "incoming_path": "/v1/embeddings",
+      "upstream_path": "https://apimaster.ai/v1/embeddings"
+    },
+    {
+      "incoming_path": "/v1beta/models/{model}:generateContent",
+      "upstream_path": "https://apimaster.ai/v1/chat/completions",
+      "converter": "gemini_generate_content_to_openai_chat_completions"
     }
-  ]
+  ],
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/v1/images/generations/async",
+      "type": "submit",
+      "decode": "generateImage",
+      "render": "submitted"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/images/edits/async",
+      "type": "submit",
+      "decode": "editImage",
+      "render": "submitted"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/midjourney/generations",
+      "type": "submit",
+      "decode": "midjourney",
+      "render": "submitted"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/videos/generations",
+      "type": "submit",
+      "decode": "generateVideo",
+      "render": "submitted"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/video/generations",
+      "type": "submit",
+      "decode": "generateVideo",
+      "render": "submitted"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/video/generations/:task_id",
+      "type": "query",
+      "render": "queryVideo"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/tasks/:task_id",
+      "type": "query",
+      "render": "queryTask"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/ark/contents/generations/tasks",
+      "type": "submit",
+      "decode": "arkVideo",
+      "render": "submitArk"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/ark/contents/generations/tasks/:task_id",
+      "type": "query",
+      "render": "queryArk"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/kling/v1/videos/text2video",
+      "type": "submit",
+      "decode": "klingText",
+      "render": "submitKling"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/kling/v1/videos/image2video",
+      "type": "submit",
+      "decode": "klingImage",
+      "render": "submitKling"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/kling/v1/videos/text2video/:task_id",
+      "type": "query",
+      "render": "queryKling"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/kling/v1/videos/image2video/:task_id",
+      "type": "query",
+      "render": "queryKling"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/seedance2/private-avatar/assets",
+      "type": "submit",
+      "decode": "reviewAssets",
+      "render": "submitReview"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/assets/reviews/:task_id",
+      "type": "query",
+      "render": "queryReview"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/minimax/v2/video_generation",
+      "type": "submit",
+      "decode": "minimaxVideo",
+      "render": "submitMiniMax"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/minimax/v2/query/video_generation/:task_id",
+      "type": "query",
+      "render": "queryMiniMax"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/xai/v1/videos/generations",
+      "type": "submit",
+      "decode": "xaiVideo",
+      "render": "submitXAI"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/xai/v1/videos/:task_id",
+      "type": "query",
+      "render": "queryXAI"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/vidu/ent/v2/text2video",
+      "type": "submit",
+      "decode": "viduText",
+      "render": "submitVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/vidu/ent/v2/img2video",
+      "type": "submit",
+      "decode": "viduImage",
+      "render": "submitVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/vidu/ent/v2/start-end2video",
+      "type": "submit",
+      "decode": "viduFrames",
+      "render": "submitVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/vidu/ent/v2/reference2video",
+      "type": "submit",
+      "decode": "viduReference",
+      "render": "submitVidu"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/vidu/ent/v2/tasks/:task_id/creations",
+      "type": "query",
+      "render": "queryVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/gemini/v1beta/models/:operation",
+      "type": "submit",
+      "decode": "geminiImage",
+      "render": "geminiImageResult",
+      "retainResult": false
+    },
+    {
+      "method": "POST",
+      "path": "/apimaster/wan/api/v1/services/aigc/video-generation/video-synthesis",
+      "type": "submit",
+      "decode": "wanVideo",
+      "render": "submitWan"
+    },
+    {
+      "method": "GET",
+      "path": "/apimaster/wan/api/v1/tasks/:task_id",
+      "type": "query",
+      "render": "queryWan"
+    }
+  ],
+  "usageSchema": {
+    "requests": {
+      "type": "number",
+      "unit": "count",
+      "unitLabel": "request"
+    },
+    "image_count": {
+      "type": "number",
+      "unit": "count",
+      "unitLabel": "image"
+    },
+    "requested_seconds": {
+      "type": "number",
+      "unit": "second"
+    },
+    "billable_seconds": {
+      "type": "number",
+      "unit": "second"
+    }
+  }
+};
+
+const API = "https://apimaster.ai";
+const paths = {
+  image: "/v1/images/generations",
+  image_edit: "/v1/images/edits",
+  image_async: "/v1/images/generations/async",
+  image_edit_async: "/v1/images/edits/async",
+  midjourney: "/v1/midjourney/generations",
+  video: "/v1/videos/generations",
+  video_compat: "/v1/video/generations",
+  video_openai: "/v1/videos",
+  kling_text: "/kling/v1/videos/text2video",
+  kling_image: "/kling/v1/videos/image2video",
+  review: "/v1/seedance2/private-avatar/assets",
+};
+const videoActions = ["video", "video_compat", "video_openai", "kling_text", "kling_image"];
+const blockedFields = ["__proto__", "prototype", "constructor", "__fileref", "callback_url", "webhook_url", "notify_url", "webhook", "callback", "base_url", "upstream_url", "api_key", "authorization", "headers", "channel_id"];
+const privateAsset = /^asset:\/\/(task_[A-Za-z0-9_-]+)\/([0-9]{1,2})$/;
+const mediaFields = /^(url|image_url|video_url|audio_url|image_urls|video_urls|audio_urls|input_reference|first_frame_url|last_frame_url|first_frame_image|last_frame_image)$/i;
+
+function requireObject(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("A JSON object is required");
+  return value;
+}
+
+function identifier(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) || value.includes("..")) {
+    throw new Error("A valid APIMaster model or task ID is required");
+  }
+  return value;
+}
+
+function clean(value, depth = 0) {
+  if (depth > 24) throw new Error("The request is nested too deeply");
+  if (Array.isArray(value)) return value.map(item => clean(item, depth + 1));
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const key of Object.keys(value)) {
+      if (blockedFields.includes(key.toLowerCase())) {
+        throw new Error("Callback destinations and file references are controlled by the gateway");
+      }
+      const next = clean(value[key], depth + 1);
+      if (mediaFields.test(key)) validateMedia(next);
+      out[key] = next;
+    }
+    return out;
+  }
+  if (typeof value === "string" && /^asset:\/\//i.test(value.trim()) && !privateAsset.test(value)) {
+    throw new Error("Use an asset reference from a review task owned by this New API account");
+  }
+  return value;
+}
+
+function outputURL(value) {
+  if (typeof value !== "string" || value.length > 8192) return "";
+  return /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::443)?(?:[/?#]|$)/i.test(value) &&
+    !/[\u0000-\u0020\u007f\\]/.test(value) ? value : "";
+}
+
+function validateMedia(value) {
+  if (Array.isArray(value)) {
+    for (const item of value) validateMedia(item);
+    return;
+  }
+  if (typeof value !== "string" || value === "") return;
+  if (privateAsset.test(value) || /^data:(?:image|video|audio)\/[a-z0-9.+-]+;base64,/i.test(value)) return;
+  const url = outputURL(value);
+  if (!url || /^https:\/\/(?:localhost|[^/?#]*\.(?:localhost|local|internal|test))(?::443)?(?:[/?#]|$)/i.test(url) ||
+      /^https:\/\/[0-9.]+(?::443)?(?:[/?#]|$)/.test(url)) {
+    throw new Error("Media references must use a public HTTPS hostname or a supported inline media format");
+  }
+}
+
+function collectOriginTasks(value, found) {
+  if (typeof value === "string") {
+    const match = privateAsset.exec(value);
+    if (match) found.add(identifier(match[1]));
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) collectOriginTasks(item, found);
+  }
+}
+
+function translateAssets(value, originTasks) {
+  if (typeof value === "string") {
+    const match = privateAsset.exec(value);
+    if (!match) return value;
+    const origin = originTasks.find(task => task.taskId === match[1] && task.action === "review");
+    if (!origin || !["SUCCESS", "FAILURE"].includes(origin.status)) throw new Error("Complete the owned material review before using this asset");
+    const approved = approvedAssets(origin.data);
+    const asset = approved[Number(match[2])];
+    if (!asset || !asset.id) throw new Error("This material was not approved");
+    return "asset://" + identifier(asset.id);
+  }
+  if (Array.isArray(value)) return value.map(item => translateAssets(item, originTasks));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, translateAssets(item, originTasks)]));
+  }
+  return value;
+}
+
+function approvedAssets(body) {
+  const data = taskInfo(body);
+  const items = data.result && (data.result.usable_assets || data.result.assets);
+  if (!Array.isArray(items)) return [];
+  return items.filter(asset => asset && asset.status === "Active" && typeof (asset.asset_id || asset.id) === "string")
+    .map(asset => ({ id: identifier(asset.asset_id || asset.id), type: asset.asset_type }));
+}
+
+function credentials(ctx, json) {
+  if (ctx.baseUrl && !/^https:\/\/apimaster\.ai\/?$/.test(ctx.baseUrl)) throw new Error("Use https://apimaster.ai as the channel Base URL");
+  const value = typeof ctx.apiKey === "string" && ctx.apiKey ? "Bearer " + ctx.apiKey : ctx.authHeader;
+  if (typeof value !== "string" || !/^Bearer [^\s]+$/.test(value)) throw new Error("An APIMaster API key is required");
+  const headers = { Authorization: value };
+  if (json) headers["Content-Type"] = "application/json";
+  return headers;
+}
+
+function taskHeaders(ctx, json) {
+  const headers = credentials(ctx, json);
+  const supplied = (ctx.requestHeaders || {})["Idempotency-Key"];
+  if (supplied !== undefined && supplied !== "" && !/^[A-Za-z0-9_.:-]{1,128}$/.test(supplied)) {
+    throw new Error("Invalid Idempotency-Key");
+  }
+  // The host's public task ID namespaces the upstream request to this submission.
+  // Never send a caller-controlled idempotency key directly to a shared account.
+  if (ctx.publicTaskId) headers["Idempotency-Key"] = "newapi-" + identifier(ctx.publicTaskId);
+  return headers;
+}
+
+function decode(ctx, action) {
+  const body = ctx.body || {};
+  let data;
+  let files = [];
+  if (body.kind === "json") {
+    data = clean(requireObject(body.value));
+  } else if (body.kind === "multipart") {
+    data = {};
+    for (const name of Object.keys(body.fields || {})) {
+      const values = body.fields[name];
+      if (blockedFields.includes(name.toLowerCase())) throw new Error("Unsupported multipart field");
+      if (values.length !== 1) throw new Error("Multipart text fields must appear once");
+      data[name] = clean(values[0]);
+    }
+    files = (body.files || []).map(file => {
+      if (!/^(image(?:\[\d*\])?|mask|input_reference)$/.test(file.field)) throw new Error("Unsupported media upload field");
+      if (!Number.isSafeInteger(file.size) || file.size <= 0) throw new Error("Empty media file");
+      return { name: file.field, fileRef: file.ref };
+    });
+  } else {
+    throw new Error("Use a JSON or multipart request");
+  }
+  const model = identifier(ctx.model || data.model);
+  delete data.model;
+  if (action === "video_compat" && data.content !== undefined && !Array.isArray(data.content)) {
+    throw new Error("Video content must be an array");
+  }
+  if ((action === "image_edit" || action === "image_edit_async") && files.length === 0) {
+    throw new Error("Upload the reference images as multipart files");
+  }
+  if (!["image_edit", "image_edit_async", "video_openai"].includes(action) && files.length) {
+    throw new Error("This endpoint does not accept file uploads");
+  }
+  if (action === "video_openai" && files.some(file => file.name !== "input_reference")) {
+    throw new Error("Upload the video reference using input_reference");
+  }
+  if ((action === "image_edit" || action === "image_edit_async") && files.some(file => file.name === "input_reference")) {
+    throw new Error("Upload the image reference using image or image[]");
+  }
+  if (data.response_format !== undefined && !["url", "b64_json"].includes(data.response_format)) {
+    throw new Error("response_format must be url or b64_json");
+  }
+  const originTaskIds = new Set();
+  collectOriginTasks(data, originTaskIds);
+  if (originTaskIds.size && !videoActions.includes(action)) throw new Error("Reviewed materials can only be used as video references");
+  const intent = { kind: "submit", model, action, requestBody: { data, files } };
+  if (originTaskIds.size) intent.originTaskIds = [...originTaskIds];
+  return intent;
+}
+
+function readQuery(ctx) {
+  return { kind: "query", taskIds: [identifier(ctx.params.task_id)] };
+}
+
+function checkHTTP(response) {
+  const code = response.statusCode || response.status;
+  return code >= 200 && code < 300;
+}
+
+function videoInfo(body) {
+  return body && body.data && !Array.isArray(body.data) ? body.data : body || {};
+}
+
+function taskInfo(body) {
+  if (body && Array.isArray(body.data)) return body.data[0] || {};
+  return videoInfo(body);
+}
+
+function safeReason(data) {
+  const error = data.error || data.fail_reason || data.message;
+  const message = error && typeof error === "object" ? error.message : error;
+  if (typeof message !== "string" || !message) return "APIMaster task failed";
+  return message.replace(/https?:\/\/[^\s"<>]+/gi, "[URL]").replace(/\b(?:Bearer\s+|sk-)[A-Za-z0-9_-]+/gi, "[credential]").slice(0, 400);
+}
+
+function imageEntries(body) {
+  const data = taskInfo(body);
+  const images = (body && Array.isArray(body.data) && !data.task_id ? body.data : null) ||
+    (data.result && data.result.images) || data.images || (data.url ? [data.url] : []);
+  if (!Array.isArray(images)) return [];
+  const result = [];
+  for (const image of images) {
+    if (!image) continue;
+    const url = typeof image === "string" ? image : image.url;
+    for (const address of (Array.isArray(url) ? url : [url])) {
+      const validated = outputURL(address);
+      if (validated) result.push({ url: validated });
+    }
+    if (!url && typeof image.b64_json === "string" && image.b64_json) result.push({ b64_json: image.b64_json });
+    if (url && !Array.isArray(url) && result.length && result[result.length - 1].url === url && image.b64_json) {
+      result[result.length - 1].b64_json = image.b64_json;
+    }
+  }
+  return result;
+}
+
+const statuses = {
+  pending: "SUBMITTED", created: "SUBMITTED", submitted: "SUBMITTED",
+  queued: "QUEUED", running: "IN_PROGRESS", processing: "IN_PROGRESS", in_progress: "IN_PROGRESS",
+  succeeded: "SUCCESS", success: "SUCCESS", completed: "SUCCESS",
+  failed: "FAILURE", error: "FAILURE", canceled: "FAILURE", cancelled: "FAILURE", expired: "FAILURE",
+};
+
+function normalizeStatus(value) {
+  const name = typeof value === "string" ? value.toLowerCase() : "";
+  return Object.prototype.hasOwnProperty.call(statuses, name) ? statuses[name] : "UNKNOWN";
+}
+
+function progress(value) {
+  const n = typeof value === "number" ? value : typeof value === "string" && /^\d{1,3}%?$/.test(value) ? Number(value.replace("%", "")) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.floor(n) + "%" : undefined;
+}
+
+export function buildSubmitRequest(ctx) {
+  const path = Object.prototype.hasOwnProperty.call(paths, ctx.action) && paths[ctx.action];
+  if (!path) throw new Error("Unsupported APIMaster operation");
+  const payload = requireObject(ctx.requestBody);
+  const data = translateAssets(clean(requireObject(payload.data)), ctx.originTasks || []);
+  if (ctx.action === "review" && (!Array.isArray(data.assets) || !data.assets.length || data.assets.length > 20 ||
+      data.assets.some(asset => !asset || !outputURL(asset.url)))) {
+    throw new Error("Submit 1 to 20 public HTTPS media URLs for review");
+  }
+  if (ctx.action === "review" && Object.prototype.hasOwnProperty.call(data, "group_id")) {
+    throw new Error("Use a new private review group for this New API account");
+  }
+  const uploads = ctx.files || [];
+  if (!Array.isArray(payload.files)) throw new Error("Invalid media references");
+  const files = payload.files.map(part => {
+    const upload = uploads.find(file => file.ref === part.fileRef && file.field === part.name);
+    if (!upload) throw new Error("Invalid media reference");
+    if (ctx.action === "video_openai" && upload.field === "input_reference") {
+      return { name: upload.field, fileRef: upload.ref };
+    }
+    if (["image_edit", "image_edit_async"].includes(ctx.action) && /^(image(?:\[\d*\])?|mask)$/.test(upload.field)) {
+      return { name: upload.field, fileRef: upload.ref };
+    }
+    throw new Error("Unsupported media upload field");
+  });
+  const model = identifier(ctx.upstreamModel || ctx.model);
+  if (files.length || ctx.action === "image_edit" || ctx.action === "image_edit_async") {
+    const parts = [{ name: "model", value: model }];
+    for (const name of Object.keys(data)) parts.push({ name, value: data[name] });
+    return { url: API + path, method: "POST", headers: taskHeaders(ctx, false), bodyType: "multipart", parts: parts.concat(files) };
+  }
+  return { url: API + path, method: "POST", headers: taskHeaders(ctx, true), body: { ...data, model } };
+}
+
+export function parseSubmitResponse(ctx, response) {
+  if (!checkHTTP(response)) throw new Error(safeReason(response.body || {}));
+  const body = response.body || {};
+  const data = taskInfo(body);
+  if (body.error || data.error) throw new Error(safeReason(body.error ? body : data));
+  if (ctx.action === "midjourney") {
+    return { taskId: identifier(body.id || data.task_id || data.id), taskData: { status: normalizeStatus(body.status || data.status) } };
+  }
+  if (videoActions.includes(ctx.action) || ["image_async", "image_edit_async", "review"].includes(ctx.action)) {
+    return { taskId: identifier(data.task_id || data.id), taskData: { status: normalizeStatus(data.status) } };
+  }
+  const entries = imageEntries(body);
+  if (!entries.length) throw new Error("APIMaster returned no images");
+  return {
+    taskId: identifier(ctx.publicTaskId),
+    taskData: { data: entries },
+    immediate: { status: "SUCCESS", progress: "100%" },
+  };
+}
+
+export function buildQueryRequest(ctx) {
+  const id = identifier(ctx.taskId);
+  const model = identifier(ctx.upstreamModel || ctx.model);
+  const path = videoActions.includes(ctx.action) ? "/v1/videos/" + id :
+    "/v1/tasks/" + id + (["review", "midjourney"].includes(ctx.action) ? "" : "?model=" + encodeURIComponent(model));
+  return { url: API + path, method: "GET", headers: credentials(ctx, false) };
+}
+
+export function parseTaskResult(ctx, body, response) {
+  if (!checkHTTP(response)) return { status: "UNKNOWN" };
+  const data = ctx.action === "midjourney" && body && body.status ? body : taskInfo(body);
+  const status = normalizeStatus(data.status);
+  if (status === "FAILURE") return { status, reason: safeReason(data) };
+  if (status === "SUCCESS") {
+    if (ctx.action !== "review" && !videoActions.includes(ctx.action) && !imageEntries(body).length) return { status: "FAILURE", reason: "APIMaster returned no images" };
+    return { status, progress: "100%" };
+  }
+  const percent = progress(data.progress);
+  return percent ? { status, progress: percent } : { status };
+}
+
+export function extractUsage(ctx) {
+  if (ctx.action === "review") return { requests: 0 };
+  const data = ctx.requestBody.data;
+  if (videoActions.includes(ctx.action)) {
+    const seconds = Number(data.duration !== undefined ? data.duration : data.seconds);
+    return Number.isFinite(seconds) && seconds > 0 ? { requests: 1, requested_seconds: seconds } : { requests: 1 };
+  }
+  if (ctx.action === "midjourney") {
+    const count = data.repeat === undefined ? 1 : Number(data.repeat);
+    if (!Number.isSafeInteger(count) || count < 1 || count > 40) throw new Error("repeat must be 1 to 40");
+    return { requests: count };
+  }
+  const count = data.n === undefined ? 1 : Number(data.n);
+  if (!Number.isSafeInteger(count) || count < 1) throw new Error("n must be a positive whole number");
+  return { requests: 1, image_count: count };
+}
+
+export function extractUsageOnComplete(ctx, result, body) {
+  if (result.status !== "SUCCESS") return null;
+  if (ctx.action === "review") return { requests: 0 };
+  if (ctx.action === "midjourney") {
+    const tasks = body && body.tasks;
+    const count = Array.isArray(tasks) ? tasks.filter(task => normalizeStatus(task.status) === "SUCCESS").length : 1;
+    return { requests: count, image_count: imageEntries(body).length };
+  }
+  if (!videoActions.includes(ctx.action)) return { requests: 1, image_count: imageEntries(body).length };
+  const data = taskInfo(body);
+  const seconds = data.billing && data.billing.billable_seconds;
+  return typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? { requests: 1, billable_seconds: seconds } : { requests: 1 };
+}
+
+export function extractUsageOnSubmit(ctx, body) {
+  if (ctx.action === "image" || ctx.action === "image_edit") {
+    return extractUsageOnComplete(ctx, { status: "SUCCESS" }, body);
+  }
+  return null;
+}
+
+export function listArtifacts(task) {
+  if (!videoActions.includes(task.action) || task.status !== "SUCCESS") return [];
+  const data = taskInfo(task.data);
+  const files = [{ key: "video", type: "video" }];
+  if (typeof data.last_frame_url === "string" && data.last_frame_url) files.push({ key: "last-frame", type: "image" });
+  return files;
+}
+
+export function buildContentRequest(ctx) {
+  const action = ctx.artifactKey;
+  if (action !== "video" && action !== "last-frame") throw new Error("Unknown artifact");
+  const suffix = action === "video" ? "content" : "last-frame";
+  return { url: API + "/v1/videos/" + identifier(ctx.upstreamTaskId) + "/" + suffix, method: "GET", headers: credentials(ctx, false) };
+}
+
+function statusForClient(status) {
+  return { NOT_START: "queued", SUBMITTED: "submitted", QUEUED: "queued", IN_PROGRESS: "in_progress", SUCCESS: "completed", FAILURE: "failed" }[status] || "unknown";
+}
+
+function clientVideo(ctx, task) {
+  const artifacts = ctx.artifacts || {};
+  const result = {};
+  if (artifacts.video) result.url = artifacts.video.url;
+  if (artifacts["last-frame"]) result.last_frame_url = artifacts["last-frame"].url;
+  if (task.status === "FAILURE") result.error = { message: safeReason({ fail_reason: task.fail_reason }), code: "generation_failed" };
+  const data = taskInfo(task.data);
+  if (data.usage && typeof data.usage.completion_tokens === "number") result.usage = { completion_tokens: data.usage.completion_tokens };
+  return result;
+}
+
+function arkPayload(ctx) {
+  const body = clean(requireObject(ctx.body && ctx.body.value));
+  const input = body.content;
+  if (!Array.isArray(input) || !input.length) throw new Error("Ark content is required");
+  const texts = [];
+  const media = { image_url: "image_with_roles", video_url: "video_with_roles", audio_url: "audio_with_roles" };
+  const aliases = {
+    "doubao-seedance-2-0-260128": "seedance-2.0",
+    "doubao-seedance-2-0-fast-260128": "seedance-2.0-fast",
+    "doubao-seedance-2-5-260628": "seedance-2.5",
+  };
+  const declaredModel = identifier(body.model);
+  const model = Object.prototype.hasOwnProperty.call(aliases, declaredModel) ? aliases[declaredModel] : declaredModel;
+  if (!/^seedance-2\.(0(?:-fast|-mini)?|5)$/.test(model)) throw new Error("This Ark model does not have a verified APIMaster mapping");
+  const fields = { ...body, model, aspect_ratio: body.ratio };
+  delete fields.content;
+  delete fields.ratio;
+  for (const part of input) {
+    if (part.type === "text" && typeof part.text === "string") {
+      texts.push(part.text);
+    } else if (Object.prototype.hasOwnProperty.call(media, part.type) && part[part.type] && typeof part[part.type].url === "string") {
+      const key = media[part.type];
+      const role = part.role || { image_url: "reference_image", video_url: "reference_video", audio_url: "reference_audio" }[part.type];
+      if (!fields[key]) fields[key] = [];
+      fields[key].push({ url: part[part.type].url, role });
+    } else {
+      throw new Error("Unsupported Ark content type");
+    }
+  }
+  if (texts.length) fields.prompt = texts.join("\n");
+  if (fields.aspect_ratio === undefined) delete fields.aspect_ratio;
+  return decode({ ...ctx, body: { kind: "json", value: fields } }, "video");
+}
+
+function klingPayload(ctx, action) {
+  const body = requireObject(ctx.body && ctx.body.value);
+  const model = identifier(body.model_name || body.model);
+  return decode({ ...ctx, model }, action);
+}
+
+function xaiPayload(ctx) {
+  const body = clean(requireObject(ctx.body && ctx.body.value));
+  if (body.model !== "grok-imagine-video-1.5") throw new Error("This xAI model does not have a verified APIMaster mapping");
+  const { model, prompt, duration, resolution, aspect_ratio, image, ...options } = body;
+  if (Object.keys(options).length) throw new Error("This xAI video option is not supported by the APIMaster endpoint");
+  const fields = { model, prompt, duration, resolution, aspect_ratio };
+  if (image) {
+    if (!outputURL(requireObject(image).url)) throw new Error("The xAI reference image requires a public HTTPS URL");
+    fields.image_urls = [image.url];
+  }
+  return decode({ ...ctx, body: { kind: "json", value: fields } }, "video");
+}
+
+function viduPayload(ctx, action) {
+  const body = clean(requireObject(ctx.body && ctx.body.value));
+  if (typeof body.model !== "string") throw new Error("A Vidu model is required");
+  if (body.model === "viduq4") body.model = "vidu-video-q4-preview";
+  if (body.images !== undefined) validateMedia(body.images);
+  if (body.model !== "vidu-video-q4-preview") throw new Error("This Vidu model does not have a verified APIMaster mapping");
+  if (action !== "textGenerate" && (!Array.isArray(body.images) || !body.images.length)) {
+    throw new Error("This Vidu task requires image references");
+  }
+  const { model, prompt, duration, aspect_ratio, resolution, images, ...options } = body;
+  const fields = { model, prompt, duration, aspect_ratio, resolution, images, metadata: { ...options, action } };
+  return decode({ ...ctx, body: { kind: "json", value: fields } }, "video");
+}
+
+function wanPayload(ctx) {
+  const body = clean(requireObject(ctx.body && ctx.body.value));
+  const { model, input, parameters = {}, ...options } = body;
+  if (!["wan3.0-video", "wan3.0-video-prime"].includes(model) || Object.keys(options).length) {
+    throw new Error("Send a supported Wan 3 model with input and parameters");
+  }
+  const inputObject = requireObject(input);
+  const params = requireObject(parameters);
+  if (typeof inputObject.prompt !== "string" || !inputObject.prompt.trim()) throw new Error("Wan input.prompt is required");
+  const fields = { model, prompt: inputObject.prompt, metadata: { input: inputObject, parameters: params } };
+  if (params.duration !== undefined) fields.duration = params.duration;
+  if (params.resolution !== undefined) fields.resolution = params.resolution;
+  return decode({ ...ctx, body: { kind: "json", value: fields } }, "video");
+}
+
+function geminiImage(ctx) {
+  const operation = ctx.params && ctx.params.operation;
+  const match = typeof operation === "string" && /^([^:]+):generateContent$/.exec(operation);
+  if (!match) throw new Error("Use Gemini generateContent for image requests");
+  const aliases = {
+    "gemini-3.1-flash-image-preview": "gemini-3.1-flash-image-preview",
+    "gemini-3.1-flash-image": "gemini-3.1-flash-image-preview",
+    "gemini-3-pro-image-preview": "gemini-3-pro-image",
+    "gemini-3-pro-image": "gemini-3-pro-image",
+    "gemini-nano-banana-2.1": "gemini-nano-banana-2.1",
+  };
+  if (!Object.prototype.hasOwnProperty.call(aliases, match[1])) throw new Error("This Gemini image model does not have a verified APIMaster mapping");
+  const body = clean(requireObject(ctx.body && ctx.body.value));
+  const { contents, generationConfig = {}, ...options } = body;
+  if (Object.keys(options).length || !Array.isArray(contents) || !contents.length) {
+    throw new Error("Send Gemini image contents and generationConfig");
+  }
+  const { imageConfig = {}, responseModalities, candidateCount, ...config } = requireObject(generationConfig);
+  const { aspectRatio, imageSize, ...imageOptions } = requireObject(imageConfig);
+  if (Object.keys(config).length || Object.keys(imageOptions).length ||
+      (responseModalities !== undefined && (!Array.isArray(responseModalities) || !responseModalities.includes("IMAGE") ||
+       responseModalities.some(value => value !== "IMAGE" && value !== "TEXT")))) {
+    throw new Error("Unsupported Gemini image generation configuration");
+  }
+  const texts = [];
+  const images = [];
+  for (const turn of contents) {
+    if (!turn || !Array.isArray(turn.parts)) throw new Error("Gemini contents must contain parts");
+    for (const part of turn.parts) {
+      if (part && typeof part.text === "string") texts.push(part.text);
+      else if (part && (part.inlineData || part.inline_data)) {
+        const image = requireObject(part.inlineData || part.inline_data);
+        const mime = image.mimeType || image.mime_type;
+        if (typeof image.data !== "string" || !/^image\/(?:png|jpeg|webp)$/.test(mime)) {
+          throw new Error("Gemini inline images must be PNG, JPEG or WebP");
+        }
+        images.push("data:" + mime + ";base64," + image.data);
+      } else if (part && (part.fileData || part.file_data)) {
+        const image = requireObject(part.fileData || part.file_data);
+        const uri = image.fileUri || image.file_uri;
+        if (!outputURL(uri)) throw new Error("Gemini file data requires a public HTTPS image URL");
+        images.push(uri);
+      } else throw new Error("Unsupported Gemini image part");
+    }
+  }
+  const data = { model: aliases[match[1]], prompt: texts.join("\n"), response_format: "b64_json" };
+  if (images.length) data.image_urls = images;
+  if (aspectRatio !== undefined) data.size = aspectRatio;
+  if (imageSize !== undefined) data.resolution = imageSize;
+  if (candidateCount !== undefined) data.n = candidateCount;
+  return decode({ ...ctx, body: { kind: "json", value: data } }, "image");
+}
+
+function geminiImageMime(data) {
+  if (data.startsWith("iVBORw0KGgo")) return "image/png";
+  if (data.startsWith("/9j/")) return "image/jpeg";
+  if (data.startsWith("UklGR")) return "image/webp";
+  return "";
+}
+
+export const protocols = {
+  openai_image: {
+    decodeRequest(ctx) { return decode(ctx, ctx.operation === "edit" ? "image_edit" : "image"); },
+    render(_ctx, task) { return { data: imageEntries(task.data) }; },
+  },
+  openai_video: {
+    decodeRequest(ctx) { return decode(ctx, "video_openai"); },
+    render: clientVideo,
+  },
+};
+
+export const native = {
+  generateImage(ctx) { return decode(ctx, "image_async"); },
+  editImage(ctx) { return decode(ctx, "image_edit_async"); },
+  midjourney(ctx) { return decode(ctx, "midjourney"); },
+  generateVideo(ctx) { return decode(ctx, "video"); },
+  geminiImage,
+  wanVideo: wanPayload,
+  submitWan(_ctx, task) { return { output: { task_id: task.task_id, task_status: "PENDING" } }; },
+  queryWan(ctx, task) {
+    const result = clientVideo(ctx, task);
+    const taskStatus = { SUCCESS: "SUCCEEDED", FAILURE: "FAILED", IN_PROGRESS: "RUNNING", QUEUED: "PENDING", SUBMITTED: "PENDING", NOT_START: "PENDING" }[task.status] || "UNKNOWN";
+    const output = { task_id: task.task_id, task_status: taskStatus };
+    if (result.url) output.video_url = result.url;
+    if (result.error) {
+      output.code = result.error.code;
+      output.message = result.error.message;
+    }
+    return { output };
+  },
+  geminiImageResult(_ctx, task) {
+    const images = imageEntries(task.data);
+    const candidates = images.map((image, index) => {
+      const mimeType = image.b64_json ? geminiImageMime(image.b64_json) : "";
+      if (!mimeType) throw new Error("APIMaster returned an unsupported Gemini image format");
+      return { index, content: { role: "model", parts: [{ inlineData: { mimeType, data: image.b64_json } }] }, finishReason: "STOP" };
+    });
+    if (!candidates.length) throw new Error("APIMaster returned no Gemini image data");
+    return { candidates };
+  },
+  minimaxVideo(ctx) {
+    const intent = decode(ctx, "video_compat");
+    if (intent.model !== "MiniMax-H3" || !Array.isArray(intent.requestBody.data.content)) {
+      throw new Error("The MiniMax V2 route supports MiniMax-H3 with a content array");
+    }
+    return intent;
+  },
+  xaiVideo: xaiPayload,
+  viduText(ctx) { return viduPayload(ctx, "textGenerate"); },
+  viduImage(ctx) { return viduPayload(ctx, "generate"); },
+  viduFrames(ctx) { return viduPayload(ctx, "firstTailGenerate"); },
+  viduReference(ctx) { return viduPayload(ctx, "referenceGenerate"); },
+  arkVideo: arkPayload,
+  klingText(ctx) { return klingPayload(ctx, "kling_text"); },
+  klingImage(ctx) { return klingPayload(ctx, "kling_image"); },
+  reviewAssets(ctx) {
+    const intent = decode(ctx, "review");
+    const data = intent.requestBody.data;
+    if (Object.prototype.hasOwnProperty.call(data, "group_id") || !Array.isArray(data.assets) ||
+      !data.assets.length || data.assets.length > 20) throw new Error("Submit 1 to 20 materials to a new review group");
+    for (const asset of data.assets) {
+      if (!asset || !outputURL(asset.url)) throw new Error("Materials for review require a public HTTPS URL");
+    }
+    return intent;
+  },
+  submitReview(_ctx, task) {
+    return { code: 200, data: { id: task.task_id, status: statusForClient(task.status) } };
+  },
+  queryReview(_ctx, task) {
+    const assets = approvedAssets(task.data).map((asset, index) => ({
+      asset_url: "asset://" + identifier(task.task_id) + "/" + index, asset_type: asset.type, status: "Active",
+    }));
+    const data = { id: task.task_id, status: statusForClient(task.status), progress: task.progress, result: { usable_assets: assets } };
+    if (task.status === "FAILURE") data.error = { message: safeReason({ fail_reason: task.fail_reason }) };
+    return { code: 200, data };
+  },
+  submitArk(_ctx, task) { return { id: task.task_id }; },
+  submitMiniMax(_ctx, task) { return { task_id: task.task_id }; },
+  queryMiniMax(ctx, task) {
+    const result = clientVideo(ctx, task);
+    return { task: { id: task.task_id, status: task.status === "SUCCESS" ? "succeeded" : statusForClient(task.status), video_url: result.url, error: result.error } };
+  },
+  submitXAI(_ctx, task) { return { request_id: task.task_id }; },
+  queryXAI(ctx, task) {
+    const result = clientVideo(ctx, task);
+    const status = { SUCCESS: "done", FAILURE: "failed" }[task.status] || "pending";
+    return { status, video: result.url ? { url: result.url } : undefined, error: result.error };
+  },
+  submitVidu(_ctx, task) { return { task_id: task.task_id, state: "created" }; },
+  queryVidu(ctx, task) {
+    const result = clientVideo(ctx, task);
+    const state = { SUCCESS: "success", FAILURE: "failed", IN_PROGRESS: "processing" }[task.status] || "queueing";
+    return { task_id: task.task_id, state, creations: result.url ? [{ url: result.url }] : [], err_code: result.error && result.error.code };
+  },
+  submitKling(_ctx, task) { return { code: 0, data: { task_id: task.task_id, task_status: "submitted" } }; },
+  submitted(_ctx, task) { return { code: 200, data: [{ task_id: task.task_id, status: statusForClient(task.status) }] }; },
+  queryTask(ctx, task) {
+    if (!task) return readQuery(ctx);
+    const data = { task_id: task.task_id, status: statusForClient(task.status), progress: task.progress };
+    if (task.status === "SUCCESS") {
+      if (ctx.artifacts && ctx.artifacts.video) Object.assign(data, clientVideo(ctx, task));
+      else data.result = { images: imageEntries(task.data) };
+    }
+    if (task.status === "FAILURE") data.error = { message: safeReason({ fail_reason: task.fail_reason }) };
+    return { data };
+  },
+  queryVideo(ctx, task) {
+    if (!task) return readQuery(ctx);
+    return { code: "success", data: { task_id: task.task_id, status: statusForClient(task.status), progress: task.progress, ...clientVideo(ctx, task) } };
+  },
+  queryArk(ctx, task) {
+    if (!task) return readQuery(ctx);
+    const result = clientVideo(ctx, task);
+    return { id: task.task_id, status: task.status === "SUCCESS" ? "succeeded" : statusForClient(task.status), content: { video_url: result.url, last_frame_url: result.last_frame_url }, usage: result.usage, error: result.error };
+  },
+  queryKling(ctx, task) {
+    if (!task) return readQuery(ctx);
+    const result = clientVideo(ctx, task);
+    return { code: 0, data: { task_id: task.task_id, task_status: task.status === "SUCCESS" ? "succeed" : statusForClient(task.status), task_status_msg: result.error && result.error.message, task_result: { videos: result.url ? [{ url: result.url }] : [] } } };
+  },
 };

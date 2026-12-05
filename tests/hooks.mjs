@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+const source = await readFile(new URL("../plugin.js", import.meta.url), "utf8");
+const { buildSubmitRequest, buildQueryRequest, buildContentRequest, parseSubmitResponse,
+  parseTaskResult, extractUsage, extractUsageOnComplete, native, protocols } =
+  await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+
+const base = { baseUrl: "https://apimaster.ai", authHeader: "Bearer test-upstream", publicTaskId: "task_local" };
+const input = (value, extra = {}) => ({ ...extra, body: { kind: "json", value } });
+const drive = (intent, context = {}) => ({ ...base, ...intent, ...context });
+const generate = protocols.openai_image.decodeRequest(input({ model: "gpt-image-2", n: 2, response_format: "b64_json", prompt: "a tree" }));
+assert.deepEqual(extractUsage(generate), { requests: 1, image_count: 2 });
+const json = buildSubmitRequest(drive(generate, { upstreamModel: "gpt-image-2.5-flare", requestHeaders: { Authorization: "Bearer untrusted", "Idempotency-Key": "caller" } }));
+assert.equal(json.url, "https://apimaster.ai/v1/images/generations");
+assert.equal(json.body.model, "gpt-image-2.5-flare");
+assert.equal(json.headers.Authorization, "Bearer test-upstream");
+assert.equal(json.headers["Idempotency-Key"], "newapi-task_local");
+assert.throws(() => buildSubmitRequest(drive(generate, { baseUrl: "https://other.invalid" })), /channel Base URL/);
+assert.throws(() => buildQueryRequest({ ...base, taskId: "../other", model: "test", action: "video" }), /valid/);
+assert.throws(() => protocols.openai_video.decodeRequest(input({ model: "seedance-2.5", video_urls: ["http://localhost/test"] })), /public HTTPS/);
+assert.throws(() => buildSubmitRequest(drive(generate, { requestBody: { data: { metadata: { webhook_url: "https://example.test" } }, files: [] } })), /Callback/);
+assert.throws(() => buildSubmitRequest(drive(generate, { requestBody: { data: {}, files: [{ name: "image", fileRef: "external" }] } })), /Invalid media/);
+assert.equal(buildContentRequest({ ...base, artifactKey: "last-frame", upstreamTaskId: "task_remote", data: { last_frame_url: "https://other.invalid" } }).url,
+  "https://apimaster.ai/v1/videos/task_remote/last-frame");
+
+const image = parseSubmitResponse(drive(generate), { statusCode: 200, body: { data: [{ url: "https://media.example/image.png" }, { b64_json: "dGVzdA==" }] } });
+assert.equal(image.immediate.status, "SUCCESS");
+assert.equal(image.taskData.data.length, 2);
+assert.throws(() => parseSubmitResponse(drive(generate), { statusCode: 200, body: { data: [] } }), /no images/);
+const edit = protocols.openai_image.decodeRequest({ operation: "edit", body: { kind: "multipart",
+  fields: { model: ["gpt-image-2"], prompt: ["edit"] }, files: [{ field: "image[]", ref: "request_file:image[]", size: 12 }] } });
+const multipart = buildSubmitRequest(drive(edit, { files: [{ field: "image[]", ref: "request_file:image[]" }] }));
+assert.equal(multipart.bodyType, "multipart");
+assert.equal(multipart.parts[2].fileRef, "request_file:image[]");
+
+const video = protocols.openai_video.decodeRequest(input({ model: "seedance-2.5", duration: 5, prompt: "video" }));
+for (const [status, normalized] of Object.entries({ queued: "QUEUED", processing: "IN_PROGRESS", completed: "SUCCESS", failed: "FAILURE", constructor: "UNKNOWN", something_new: "UNKNOWN" })) {
+  const result = parseTaskResult(video, { status, error: "Bad media https://private.example/download Bearer sk-secret" }, { status: 200 });
+  assert.equal(result.status, normalized);
+  if (status === "failed") assert.equal(result.reason, "Bad media [URL] [credential]");
+}
+assert.deepEqual(extractUsageOnComplete(video, { status: "SUCCESS" }, { billing: { billable_seconds: 7 } }), { requests: 1, billable_seconds: 7 });
+assert.deepEqual(extractUsageOnComplete(video, { status: "SUCCESS" }, { actual_time: 31 }), { requests: 1 });
+assert.throws(() => parseSubmitResponse(drive(video), { statusCode: 200, body: { data: [] } }), /valid APIMaster/);
+assert.equal(native.klingText(input({ model_name: "kling-v4", prompt: "test" })).model, "kling-v4");
+const ark = native.arkVideo(input({ model: "seedance-2.5", ratio: "16:9", content: [
+  { type: "text", text: "Birds" },
+  { type: "image_url", role: "first_frame", image_url: { url: "https://public.example/image.png" } },
+] }));
+assert.deepEqual(ark.requestBody.data, { aspect_ratio: "16:9", prompt: "Birds", image_with_roles: [{ url: "https://public.example/image.png", role: "first_frame" }] });
+
+const review = native.reviewAssets(input({ model: "seedance-2.5", assets: [{ url: "https://public.example/image.png" }] }));
+assert.deepEqual(extractUsage(review), { requests: 0 });
+assert.throws(() => native.reviewAssets(input({ model: "seedance-2.5", group_id: "group_other", assets: [{ url: "https://public.example/image.png" }] })), /new review group/);
+const reviewData = { data: { result: { usable_assets: [{ asset_id: "asset_upstream", asset_type: "Image", status: "Active" }] } } };
+const reviewed = native.queryReview({}, { task_id: "task_review", status: "SUCCESS", data: reviewData }).data.result.usable_assets[0].asset_url;
+assert.equal(reviewed, "asset://task_review/0");
+const usesAsset = native.generateVideo(input({ model: "seedance-2.5", image_urls: [reviewed] }));
+assert.deepEqual(usesAsset.originTaskIds, ["task_review"]);
+assert.throws(() => buildSubmitRequest(drive(usesAsset)), /owned material/);
+const originTasks = [{ taskId: "task_review", action: "review", status: "SUCCESS", data: reviewData }];
+assert.deepEqual(buildSubmitRequest(drive(usesAsset, { originTasks })).body.image_urls, ["asset://asset_upstream"]);
+console.log("APIMaster plugin hooks passed");
+const vidu = native.viduFrames(input({ model: "viduq4", prompt: "transition", images: ["https://public.example/start.png", "https://public.example/end.png"] }));
+assert.equal(vidu.model, "vidu-video-q4-preview");
+assert.equal(vidu.requestBody.data.metadata.action, "firstTailGenerate");
+const grok = native.xaiVideo(input({ model: "grok-imagine-video-1.5", prompt: "moving", image: { url: "https://public.example/start.png" } }));
+assert.deepEqual(grok.requestBody.data.image_urls, ["https://public.example/start.png"]);
+assert.throws(() => native.xaiVideo(input({ model: "grok-imagine-video-1.5", last_frame: { url: "https://public.example/end.png" } })), /not supported/);
+assert.equal(buildSubmitRequest(drive(native.minimaxVideo(input({ model: "MiniMax-H3", content: [{ type: "text", text: "A tree" }] })))).url,
+  "https://apimaster.ai/v1/video/generations");
+
+const wan = native.wanVideo(input({ model: "wan3.0-video", input: { prompt: "Birds", media: [{ type: "first_frame", url: "https://public.example/start.png" }] },
+  parameters: { duration: 5, resolution: "720P" } }));
+assert.equal(wan.requestBody.data.duration, 5);
+assert.equal(buildSubmitRequest(drive(wan)).body.metadata.input.media[0].type, "first_frame");

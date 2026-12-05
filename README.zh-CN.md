@@ -1,34 +1,28 @@
-# APIMaster for New API
+---
+locale: zh-CN
+---
+# 在 New API 中使用 APIMaster
 
-在自己的 New API 网关中添加 APIMaster，接入 OpenAI 兼容聊天。
+配置一个 APIMaster 渠道即可接入文本、图片和视频。插件负责转换已验证的协议，请求受 APIMaster Key 的模型权限约束。
 
-## 渠道配置
+## 安装和配置
 
-1. 使用 Root 账号登录 New API v1.0.0-rc.52 或兼容的更新版本。在**任务插件 → 上传插件**中导入 [v1.0.1 源码](https://raw.githubusercontent.com/apimasterai/new-api-plugin-apimaster/v1.0.1/plugin.js)并启用。
-2. 打开**渠道**，新增渠道并在**插件**分类中选择 **APIMaster**。
-3. 在渠道凭据中填入 [APIMaster API Key](https://apimaster.ai/console/keys)，选择调用分组，保留默认 API 地址。
-4. 保存后获取该 Key 可用的模型，按需启用。如果要在自己的 New API 实例中向用户计费，请设置对应的模型价格。
+使用 New API v1.0.0-rc.52 或兼容的更新版本。以 Root 登入社区插件市场，搜索 **80243969**，安装并启用 APIMaster。测试环境可在 **任务插件 → 上传插件** 导入本版本的 plugin.js。
 
-预填模型为 GPT-6.2 Astra（`gpt-6.2-astra`）和 GPT-6.2 Sol（`gpt-6.2-sol`）。模型可用性取决于 Key 的权限和当前目录，需要时可重新获取模型列表。
+新建一个 Task Plugin 渠道并选择 APIMaster，填写 [APIMaster API Key](https://apimaster.ai/console/keys) 和 New API 分组，保持 Base URL 为 https://apimaster.ai。保存后拉取模型列表并批量启用。客户端使用客户网关发放的 Key。厂商 SDK 的接口覆盖以 [英文接口表](README.md) 为准。
 
-## 接口与计费
+现有的 OpenAI 聊天接口继续可用。新版加入 Anthropic Messages、Gemini 文本、OpenAI 图片生成和编辑、异步图片和视频任务，以及 Gemini 图片、Ark Seedance、可灵、MiniMax-H3、xAI、Wan 和 Vidu 的部分原生接口。厂商 SDK 通过对应的网关前缀调用。具体可用参数由所选模型决定。
 
-| 方法与路径 | 功能 |
-| --- | --- |
-| `GET /v1/models` | 渠道管理员可以查询该 APIMaster Key 可用的模型。调用方看到的是自己的 New API Key 已启用的模型。 |
-| `POST /v1/chat/completions` | OpenAI 兼容聊天，支持 JSON 和流式响应。 |
+    curl --fail-with-body 'https://gateway.example/v1/images/generations' \
+      -H 'Authorization: Bearer sk-...' -H 'Content-Type: application/json' \
+      -d '{"model":"gpt-image-2","prompt":"白色背景上的蓝色纸风筝","size":"1024x1024","n":1}'
 
-New API 根据返回的输入和输出 token 用量执行本地计费。若向下游用户计费，请在自己的网关里核对模型与缓存费率。APIMaster 按渠道所用 Key 向其所属账户计费。
+## Seedance 素材审核与复用
 
-客户端调用自己的 New API 实例时，使用该实例签发的 Key。APIMaster Key 保存在渠道配置中。
+提交 `POST /v1/seedance2/private-avatar/assets`，再查询 `GET /apimaster/assets/reviews/TASK_ID`。审核通过后，复制返回的素材引用到视频请求。New API 会确认素材审核任务和视频请求属于同一个下游用户，并使用审核时的渠道。上游素材库浏览和本人验证仍由 APIMaster 账号管理。
 
-```bash
-curl --fail-with-body 'https://your-new-api.example/v1/chat/completions' \
-  -H "Authorization: Bearer ${NEW_API_CLIENT_KEY}" \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"gpt-6.2-sol","messages":[{"role":"user","content":"Reply with OK."}],"reasoning_effort":"none","max_completion_tokens":64}'
-```
+## 计费和安全
 
-## 安全
+文本由 New API 按协议用量计费。媒体按模型配置本地价格或用量表达式。`requests` 记录工作项数，`image_count` 记录请求或实际图片数，`requested_seconds` 记录显式的正数请求时长，`billable_seconds` 取自 APIMaster 的结算结果。素材审核记录零工作项。上游费用由 APIMaster 渠道凭据对应的账户结算。
 
-插件声明了两个固定指向 `apimaster.ai` 的 HTTPS 路由。认证、传输和凭据存储由 New API 负责。插件没有请求处理钩子，也不发送遥测。建议为该渠道使用独立 Key，限制额度和模型。如果 New API 的出口 IP 固定，也可以为 Key 设置 IP 限制。
+插件使用固定的 APIMaster HTTPS 地址和业务路径。媒体请求的回调和凭据由网关管理。每笔网关任务使用独立的上游幂等键。请求被接受后继续轮询原任务 ID，重新提交可能创建另一笔付费任务。渠道凭据建议使用受限的专用 APIMaster Key。保护带签名的素材和下载链接。

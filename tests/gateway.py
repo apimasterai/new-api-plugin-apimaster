@@ -1,0 +1,232 @@
+"""Run against upstream New API in an isolated TLS fixture network."""
+import hashlib
+import itertools
+import json
+import os
+import secrets
+import ssl
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import requests
+
+ROOT = "http://127.0.0.1:18080"
+KEY = "synthetic-upstream-key"
+PLUGIN = "apimasterai_apimaster"
+MODELS = ["gpt-6.2-sol", "gpt-image-2", "seedance-2.5", "kling-v4", "claude-opus-5-5",
+          "gemini-3.1-pro-preview", "gemini-3.1-flash-image-preview", "MiniMax-H3", "grok-imagine-video-1.5", "vidu-video-q4-preview", "wan3.0-video"]
+calls = []
+ids = itertools.count()
+tasks = {}
+image = {"data": [{"url": "https://apimaster.ai/results/image.png", "b64_json": "iVBORw0KGgo="}]}
+
+
+class Upstream(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def serve(self):
+        path = urlsplit(self.path).path
+        if self.headers.get("Authorization") != "Bearer " + KEY:
+            self.send_error(401)
+            return
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = json.loads(raw) if raw and "application/json" in self.headers.get("Content-Type", "") else {}
+        calls.append((self.command, path, body, raw, self.headers.get("Idempotency-Key")))
+        if path == "/v1/models":
+            result = {"object": "list", "data": [{"id": name, "object": "model"} for name in MODELS]}
+        elif path == "/v1/chat/completions":
+            result = {"object": "chat.completion", "id": "chat_test", "model": MODELS[0], "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
+        elif path == "/v1/messages":
+            result = {"id": "msg_fixture", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+                      "content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}}
+        elif path in ("/v1/images/generations", "/v1/images/edits"):
+            result = image
+        elif path.endswith("/content"):
+            raw = b"fixture video"
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        elif self.command == "POST":
+            upstream_id = "task_upstream_" + str(next(ids))
+            if path == "/v1/seedance2/private-avatar/assets":
+                upstream_id = "asset_" + upstream_id
+                tasks[upstream_id] = {"data": {"id": upstream_id, "status": "completed", "result": {"usable_assets": [{"asset_id": "asset_private_upstream", "asset_type": "Image", "status": "Active"}]}}}
+                result = {"code": 200, "data": {"id": upstream_id, "status": "processing"}}
+            elif path.startswith("/v1/images/"):
+                tasks[upstream_id] = {"data": {"task_id": upstream_id, "status": "succeeded", "result": {"images": image["data"]}}}
+                result = {"code": 200, "data": [{"task_id": upstream_id, "status": "submitted"}]}
+            else:
+                tasks[upstream_id] = {"id": upstream_id, "status": "completed", "billing": {"billable_seconds": 5}}
+                result = {"code": 200, "data": [{"task_id": upstream_id, "status": "submitted"}]}
+        elif path.rsplit("/", 1)[-1] in tasks:
+            result = tasks[path.rsplit("/", 1)[-1]]
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
+
+    do_GET = serve
+    do_POST = serve
+
+
+def manage(session, method, path, **kwargs):
+    response = session.request(method, ROOT + path, timeout=15, **kwargs)
+    result = response.json()
+    assert result.get("success"), (path, response.status_code, result.get("message"))
+    return result.get("data")
+
+
+def login(username, password):
+    session = requests.Session()
+    result = manage(session, "POST", "/api/user/login", json={"username": username, "password": password})
+    session.headers["Authorization"] = "Bearer " + result["access_token"]
+    return session
+
+
+def token_for(account):
+    manage(account, "POST", "/api/token/", json={"name": "Integration test", "expired_time": -1, "unlimited_quota": True, "group": "default"})
+    token_id = manage(account, "GET", "/api/token/")["items"][0]["id"]
+    key = manage(account, "POST", f"/api/token/{token_id}/key")["key"]
+    return {"Authorization": "Bearer " + key}
+
+
+def call(headers, method, path, expected=200, **kwargs):
+    response = requests.request(method, ROOT + path, headers=headers, timeout=22, **kwargs)
+    if expected is not None:
+        assert response.status_code == expected, (method, path, response.status_code, response.text[:300])
+    return response
+
+
+def poll(headers, path, status):
+    for _ in range(45):
+        result = call(headers, "GET", path).json()
+        item = result.get("data", result)
+        if item.get("status") == status:
+            return item
+        time.sleep(1)
+    raise AssertionError((path, result))
+
+
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain("tls.crt", "tls.key")
+server = ThreadingHTTPServer(("93.184.216.34", 443), Upstream)
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+with open("runtime.log", "wb") as log:
+    app = subprocess.Popen([os.environ["NEW_API"], "--port", "18080", "--log-dir", "logs"], stdout=log, stderr=log)
+    try:
+        boot = requests.Session()
+        for _ in range(100):
+            try:
+                manage(boot, "GET", "/api/setup")
+                break
+            except requests.ConnectionError:
+                if app.poll() is not None:
+                    raise RuntimeError("New API exited")
+                time.sleep(.1)
+        password = "Test-Only-" + secrets.token_hex(16)
+        manage(boot, "POST", "/api/setup", json={"username": "pluginroot", "password": password, "confirmPassword": password})
+        admin = login("pluginroot", password)
+        source = (Path(os.environ["PLUGIN_ROOT"]) / "plugin.js").read_text()
+        installed = manage(admin, "POST", "/api/plugin/task", json={"source": source, "sourceSha256": hashlib.sha256(source.encode()).hexdigest()})
+        assert installed["meta"]["key"] == PLUGIN
+        for key in ("ModelRatio", "ModelPrice"):
+            manage(admin, "PUT", "/api/option/", json={"key": key, "value": json.dumps({model: 1 for model in MODELS})})
+        channel = {"type": 61, "name": "APIMaster test", "status": 1, "group": "default", "models": ",".join(MODELS),
+                   "key": KEY, "base_url": "https://apimaster.ai", "setting": json.dumps({"task_plugin_key": PLUGIN})}
+        manage(admin, "POST", "/api/channel/", json={"mode": "single", "channel": channel})
+        channel_id = manage(admin, "GET", "/api/channel/")["items"][0]["id"]
+        assert set(manage(admin, "GET", f"/api/channel/fetch_models/{channel_id}")) == set(MODELS)
+        owner = token_for(admin)
+        manage(admin, "POST", "/api/user/", json={"username": "pluginother", "password": password, "display_name": "Other", "role": 1, "group": "default"})
+        other = token_for(login("pluginother", password))
+        print("PASS install, activation, discovery and tenant setup", flush=True)
+
+        chat = call(owner, "POST", "/v1/chat/completions", json={"model": MODELS[0], "messages": [{"role": "user", "content": "OK"}]}).json()
+        assert chat["choices"][0]["message"]["content"] == "OK"
+        claude = call(owner, "POST", "/v1/messages", json={"model": "claude-opus-5-5", "max_tokens": 32, "messages": [{"role": "user", "content": "OK"}]}).json()
+        assert claude["content"][0]["text"] == "OK"
+        gemini = call(owner, "POST", "/v1beta/models/gemini-3.1-pro-preview:generateContent", json={"contents": [{"role": "user", "parts": [{"text": "OK"}]}]}).json()
+        assert gemini["candidates"][0]["content"]["parts"][0]["text"] == "OK"
+        assert calls[-1][1] == "/v1/chat/completions" and calls[-1][2]["model"] == "gemini-3.1-pro-preview"
+        print("PASS OpenAI Chat, Anthropic Messages and Google generateContent", flush=True)
+        request = {"model": "gpt-image-2", "prompt": "paper kite"}
+        for format_name, field in (("url", "url"), ("b64_json", "b64_json")):
+            result = call(owner, "POST", "/v1/images/generations", json={**request, "response_format": format_name}).json()
+            assert result["data"][0][field]
+        result = call(owner, "POST", "/v1/images/edits", data=request, files={"image": ("fixture.png", b"fixture image", "image/png")}).json()
+        assert result["data"][0]["url"] and b"fixture image" in calls[-1][3]
+        submitted = call(owner, "POST", "/v1/images/generations/async", json=request).json()
+        task = submitted["data"][0]["task_id"]
+        assert "upstream" not in task
+        assert poll(owner, f"/apimaster/tasks/{task}", "completed")["result"]["images"][0]["url"]
+        native_image = call(owner, "POST", "/apimaster/gemini/v1beta/models/gemini-3.1-flash-image-preview:generateContent",
+                            json={"contents": [{"parts": [{"text": "kite"}]}],
+                                  "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"imageSize": "2K", "aspectRatio": "1:1"}}}).json()
+        parts = native_image["candidates"][0]["content"]["parts"]
+        assert parts[0]["inlineData"]["mimeType"] == "image/png"
+        assert any(c[2].get("resolution") == "2K" for c in calls)
+        print("PASS image URL, base64, multipart, async query and Gemini native images", flush=True)
+
+        params = {"model": "seedance-2.5", "prompt": "paper kite", "duration": 5}
+        video = call(owner, "POST", "/v1/videos", json=params).json()
+        task = video["id"]
+        assert poll(owner, f"/v1/videos/{task}", "completed")["id"] == task
+        assert call(owner, "GET", f"/v1/videos/{task}/content").content == b"fixture video"
+        assert not call(other, "GET", f"/v1/videos/{task}", expected=None).ok
+        print("PASS video submission, polling, content and ownership", flush=True)
+        vendors = (
+            ("/apimaster/ark/contents/generations/tasks", {"model": "doubao-seedance-2-5-260628", "content": [{"type": "text", "text": "Birds"}]}, ("id",), "/v1/videos/generations", "/apimaster/ark/contents/generations/tasks/{}", ("status",), "succeeded"),
+            ("/apimaster/minimax/v2/video_generation", {"model": "MiniMax-H3", "content": [{"type": "text", "text": "Birds"}]}, ("task_id",), "/v1/video/generations", "/apimaster/minimax/v2/query/video_generation/{}", ("task", "status"), "succeeded"),
+            ("/apimaster/xai/v1/videos/generations", {"model": "grok-imagine-video-1.5", "prompt": "Birds"}, ("request_id",), "/v1/videos/generations", "/apimaster/xai/v1/videos/{}", ("status",), "done"),
+            ("/apimaster/vidu/ent/v2/text2video", {"model": "viduq4", "prompt": "Birds"}, ("task_id",), "/v1/videos/generations", "/apimaster/vidu/ent/v2/tasks/{}/creations", ("state",), "success"),
+            ("/apimaster/kling/v1/videos/text2video", {"model_name": "kling-v4", "prompt": "Birds"}, ("data", "task_id"), "/kling/v1/videos/text2video", "/apimaster/kling/v1/videos/text2video/{}", ("data", "task_status"), "succeed"),
+            ("/apimaster/wan/api/v1/services/aigc/video-generation/video-synthesis", {"model": "wan3.0-video", "input": {"prompt": "Birds"}}, ("output", "task_id"), "/v1/videos/generations", "/apimaster/wan/api/v1/tasks/{}", ("output", "task_status"), "SUCCEEDED"),
+        )
+        def get_path(data, path):
+            for key in path:
+                data = data[key]
+            return data
+
+        pending = []
+        for submit_path, payload, field, target, query_path, status_field, terminal in vendors:
+            response = call(owner, "POST", submit_path, json=payload).json()
+            task = get_path(response, field)
+            assert task.startswith("task_") and calls[-1][1] == target
+            pending.append((query_path.format(task), status_field, terminal))
+        for _ in range(45):
+            pending = [(path, field, end) for path, field, end in pending
+                       if get_path(call(owner, "GET", path).json(), field) != end]
+            if not pending:
+                break
+            time.sleep(1)
+        assert not pending, pending
+        print("PASS Ark, MiniMax, xAI, Vidu, Kling and Wan native video submissions and status", flush=True)
+
+        review = call(owner, "POST", "/v1/seedance2/private-avatar/assets",
+                      json={"model": "seedance-2.5", "assets": [{"url": "https://public.example/image.png"}]}).json()
+        review_id = review["data"]["id"]
+        review_path = f"/apimaster/assets/reviews/{review_id}"
+        asset = poll(owner, review_path, "completed")["result"]["usable_assets"][0]["asset_url"]
+        assert "private_upstream" not in asset
+        assert not call(other, "GET", review_path, expected=None).ok
+        before = len(calls)
+        assert not call(other, "POST", "/v1/videos/generations", expected=None, json={**params, "image_urls": [asset]}).ok
+        assert not call(owner, "POST", "/v1/videos/generations", expected=None, json={**params, "callback_url": "https://public.example"}).ok
+        assert not any(c[0] == "POST" for c in calls[before:])
+        call(owner, "POST", "/v1/videos/generations", json={**params, "image_urls": [asset]})
+        assert any(c[2].get("image_urls") == ["asset://asset_private_upstream"] for c in calls[before:])
+        print("PASS asset review, tenant isolation, outbound control and owner-approved use", flush=True)
+    finally:
+        app.terminate()
+        app.wait(timeout=12)
