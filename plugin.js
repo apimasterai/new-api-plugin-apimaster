@@ -9,7 +9,7 @@ export const meta = {
     "en": "Chat, image and video generation through APIMaster",
     "zh-CN": "通过 APIMaster 接入聊天、图片和视频生成"
   },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": {
     "name": "APIMaster",
     "url": "https://github.com/apimasterai"
@@ -403,7 +403,21 @@ function credentials(ctx, json) {
   return headers;
 }
 
-function taskHeaders(ctx, json) {
+// The generic video API has strict model-scoped gateway idempotency.
+// Keep this explicit capability list aligned with the documented backend contract;
+// never send the header for an unverified model on these routes.
+const genericVideoActions = new Set(["video", "video_compat", "video_openai"]);
+const durableGenericVideoModels = new Set([
+  "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "seedance-2.5",
+  "seedance-2.0-intl", "seedance-2.0-fast-intl", "seedance-2.0-mini-intl", "seedance-2.5-intl",
+  "seedance-2.0-nsfw", "seedance-2.0-fast-nsfw", "seedance-2.0-mini-nsfw", "seedance-2.5-nsfw",
+  "seedance-2.5-flash", "seedance-2-5-flash", "doubao-seedance-2.0",
+  "kling-v4", "kling-v4-flash", "kling-image-4.0", "magi-2", "gemini-omni-1.2-flash",
+  "vidu-image-q2", "vidu-video-q4-preview", "pixverse-video-v6.0", "pixverse-video-c1",
+  "wan3.0-video-prime-intl", "wan3.0-video-prime-nsfw",
+]);
+
+function taskHeaders(ctx, json, upstreamModel) {
   const headers = credentials(ctx, json);
   const supplied = (ctx.requestHeaders || {})["Idempotency-Key"];
   if (supplied !== undefined && supplied !== "" && !/^[A-Za-z0-9_.:-]{1,128}$/.test(supplied)) {
@@ -411,7 +425,11 @@ function taskHeaders(ctx, json) {
   }
   // The host's public task ID namespaces the upstream request to this submission.
   // Never send a caller-controlled idempotency key directly to a shared account.
-  if (ctx.publicTaskId) headers["Idempotency-Key"] = "newapi-" + identifier(ctx.publicTaskId);
+  // Image, material review and other existing paths keep their established
+  // behavior. Generic video submissions only use the header for supported IDs.
+  if (ctx.publicTaskId && (!genericVideoActions.has(ctx.action) || durableGenericVideoModels.has(upstreamModel))) {
+    headers["Idempotency-Key"] = "newapi-" + identifier(ctx.publicTaskId);
+  }
   return headers;
 }
 
@@ -557,9 +575,9 @@ export function buildSubmitRequest(ctx) {
   if (files.length || ctx.action === "image_edit" || ctx.action === "image_edit_async") {
     const parts = [{ name: "model", value: model }];
     for (const name of Object.keys(data)) parts.push({ name, value: data[name] });
-    return { url: API + path, method: "POST", headers: taskHeaders(ctx, false), bodyType: "multipart", parts: parts.concat(files) };
+    return { url: API + path, method: "POST", headers: taskHeaders(ctx, false, model), bodyType: "multipart", parts: parts.concat(files) };
   }
-  return { url: API + path, method: "POST", headers: taskHeaders(ctx, true), body: { ...data, model } };
+  return { url: API + path, method: "POST", headers: taskHeaders(ctx, true, model), body: { ...data, model } };
 }
 
 export function parseSubmitResponse(ctx, response) {

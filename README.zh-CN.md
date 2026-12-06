@@ -25,4 +25,4 @@ locale: zh-CN
 
 文本由 New API 按协议用量计费。媒体按模型配置本地价格或用量表达式。`requests` 记录工作项数，`image_count` 记录请求或实际图片数，`requested_seconds` 记录显式的正数请求时长，`billable_seconds` 取自 APIMaster 的结算结果。素材审核记录零工作项。上游费用由 APIMaster 渠道凭据对应的账户结算。
 
-插件使用固定的 APIMaster HTTPS 地址和业务路径。媒体请求的回调和凭据由网关管理。每笔网关任务使用独立的上游幂等键。请求被接受后继续轮询原任务 ID，重新提交可能创建另一笔付费任务。渠道凭据建议使用受限的专用 APIMaster Key。保护带签名的素材和下载链接。
+插件使用固定的 APIMaster HTTPS 地址和业务路径。媒体请求的回调和凭据由网关管理。支持 APIMaster 网关幂等的提交使用按 New API 任务隔离的幂等键。MiniMax-H3、标准 Wan、Grok Imagine Video、Veo 等不支持该通用视频幂等请求头的模型不会发送此头。请求被接受后继续轮询原任务 ID；提交结果不确定时不要自动重建任务，重新提交可能创建另一笔付费任务。渠道凭据建议使用受限的专用 APIMaster Key。保护带签名的素材和下载链接。

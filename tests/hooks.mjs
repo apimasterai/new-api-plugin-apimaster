@@ -74,3 +74,26 @@ const wan = native.wanVideo(input({ model: "wan3.0-video", input: { prompt: "Bir
   parameters: { duration: 5, resolution: "720P" } }));
 assert.equal(wan.requestBody.data.duration, 5);
 assert.equal(buildSubmitRequest(drive(wan)).body.metadata.input.media[0].type, "first_frame");
+
+// Match the production generic-video contract; test the resolved upstream ID,
+// not the downstream display model. Preserve task-scoped keys on supported media.
+for (const model of ["seedance-2.5", "kling-v4", "magi-2", "vidu-video-q4-preview", "pixverse-video-c1", "wan3.0-video-prime-intl"]) {
+  const request = buildSubmitRequest(drive(native.generateVideo(input({ model, prompt: "A tree" }))));
+  assert.equal(request.headers["Idempotency-Key"], "newapi-task_local", model);
+}
+for (const model of ["MiniMax-H3", "grok-imagine-video-1.5", "wan3.0-video", "wan3.0-video-prime", "kling-v3-motion-control", "veo-3.1-generate-preview", "unverified-video-model"]) {
+  const request = buildSubmitRequest(drive(native.generateVideo(input({ model, prompt: "A tree" })), { requestHeaders: { "Idempotency-Key": "caller" } }));
+  assert.equal(request.headers["Idempotency-Key"], undefined, model);
+  assert.equal(request.headers.Authorization, "Bearer test-upstream");
+}
+const h3 = buildSubmitRequest(drive(native.minimaxVideo(input({ model: "MiniMax-H3", content: [{ type: "text", text: "A tree" }] }))));
+assert.equal(h3.headers["Idempotency-Key"], undefined);
+const genericVideo = native.generateVideo(input({ model: "seedance-2.5", prompt: "A tree" }));
+assert.equal(buildSubmitRequest(drive(genericVideo, { upstreamModel: "MiniMax-H3" })).headers["Idempotency-Key"], undefined);
+assert.equal(buildSubmitRequest(drive(genericVideo, { upstreamModel: "seedance-2.5" })).headers["Idempotency-Key"], "newapi-task_local");
+assert.equal(buildSubmitRequest(drive(native.reviewAssets(input({ model: "seedance-2.5", assets: [{ url: "https://public.example/reference.png" }] })))).headers["Idempotency-Key"], "newapi-task_local");
+console.log("APIMaster model-specific idempotency checks passed");
+const h3OpenAI = protocols.openai_video.decodeRequest(input({ model: "MiniMax-H3", prompt: "A tree" }));
+assert.equal(buildSubmitRequest(drive(h3OpenAI)).headers["Idempotency-Key"], undefined);
+assert.equal(buildSubmitRequest(drive(native.klingText(input({ model_name: "kling-v4", prompt: "A tree" })))).headers["Idempotency-Key"], "newapi-task_local");
+assert.equal(multipart.headers["Idempotency-Key"], "newapi-task_local");

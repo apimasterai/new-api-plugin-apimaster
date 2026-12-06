@@ -37,6 +37,21 @@ class Upstream(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         body = json.loads(raw) if raw and "application/json" in self.headers.get("Content-Type", "") else {}
         calls.append((self.command, path, body, raw, self.headers.get("Idempotency-Key")))
+        # Mirror the real gateway: generic video routes reject unverified models
+        # carrying Idempotency-Key. Supported model and review fixtures must keep
+        # their downstream task-scoped headers.
+        if self.command == "POST" and path in ("/v1/videos", "/v1/videos/generations", "/v1/video/generations"):
+            supported = body.get("model") in ("seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "seedance-2.5", "vidu-video-q4-preview", "kling-v4", "kling-v4-flash", "magi-2", "pixverse-video-v6.0", "pixverse-video-c1")
+            key_header = self.headers.get("Idempotency-Key")
+            if (supported and not (key_header or "").startswith("newapi-task_")) or (not supported and key_header):
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": {"code": "idempotency_not_supported" if not supported else "fixture_key_required"}}).encode())
+                return
+        if self.command == "POST" and path == "/v1/seedance2/private-avatar/assets" and not (self.headers.get("Idempotency-Key") or "").startswith("newapi-task_"):
+            self.send_error(400, "fixture review key required")
+            return
         if path == "/v1/models":
             result = {"object": "list", "data": [{"id": name, "object": "model"} for name in MODELS]}
         elif path == "/v1/chat/completions":
