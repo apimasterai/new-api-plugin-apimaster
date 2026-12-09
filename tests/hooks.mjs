@@ -97,3 +97,24 @@ const h3OpenAI = protocols.openai_video.decodeRequest(input({ model: "MiniMax-H3
 assert.equal(buildSubmitRequest(drive(h3OpenAI)).headers["Idempotency-Key"], undefined);
 assert.equal(buildSubmitRequest(drive(native.klingText(input({ model_name: "kling-v4", prompt: "A tree" })))).headers["Idempotency-Key"], "newapi-task_local");
 assert.equal(multipart.headers["Idempotency-Key"], "newapi-task_local");
+
+const remoteTask = { task_id: "task_local", status: "IN_PROGRESS", data: {} };
+assert.equal(native.queryArk({}, remoteTask).status, "running");
+assert.equal(native.queryVidu({}, { ...remoteTask, action: "vidu_ref", status: "SUBMITTED" }).state, "queueing");
+assert.equal(native.queryMiniMax({artifacts: {video: {url: "/v1/videos/task_local/content"}}}, remoteTask).task.content.url, "/v1/videos/task_local/content");
+assert.equal(parseTaskResult({action: "vidu_ref"}, {state: "queueing"}, {statusCode: 200}).status, "QUEUED");
+assert.equal(parseSubmitResponse({action: "image_async"}, {statusCode: 200, body: {task_id: "task_remote", data: []}}).taskId, "task_remote");
+
+const { convertRequest, convertResponse } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+const roma = {baseUrl: "https://api.romaapi.com"};
+const nano = {model: "gemini-nano-banana-3", body: {contents: [{parts: [{text: "blue dot"}]}]}};
+const converted = convertRequest(roma, nano);
+assert.equal(converted.path, "/v1/images/generations");
+assert.equal(converted.body.model, nano.model);
+assert.equal(converted.body.response_format, undefined);
+assert.equal(convertRequest(base, nano).nativeResponse, true);
+assert.throws(() => convertRequest(roma, {...nano, stream: true}), /non-streaming/);
+assert.equal(convertResponse(roma, {status: 429, body: '{"error":{"code":"limited","message":"slow down"}}'}).error.code, "limited");
+const klingElement = id => drive(native.klingImageJob(input({contents: [{type: "element", element_id: id}]})));
+assert.throws(() => buildSubmitRequest(klingElement("task_private")), /public Kling preset/);
+assert.equal(buildSubmitRequest(klingElement("preset:42")).body.contents[0].element_id, "preset:42");

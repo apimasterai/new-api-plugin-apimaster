@@ -6,11 +6,13 @@ translations:
 
 Use APIMaster for text, images and video from one New API channel. The plugin handles the protocols listed below using the models your APIMaster key can access.
 
+See the [verified model and protocol matrix](COMPATIBILITY.md) for production results, unsupported operations and SDK limitations.
+
 ## Setup
 
 In New API v1.0.0-rc.52 or a compatible later version, sign in as Root, install APIMaster from the Community plugin marketplace with code **80243969**, and enable it. On a test gateway, import this release's plugin.js through **Task Plugins → Upload Plugin**.
 
-Create a Task Plugin channel, choose APIMaster, and save it with an [APIMaster API key](https://apimaster.ai/console/keys) and the desired New API group. Keep https://apimaster.ai as the channel Base URL. Fetch the model list to enable eligible models in bulk. Model access depends on the key and available upstream routes. Check the protocol table before choosing a manufacturer SDK.
+Create a Task Plugin channel, choose APIMaster, and save it with an [APIMaster API key](https://apimaster.ai/console/keys) and the desired New API group. Use https://apimaster.ai or https://api.apimaster.ai for APIMaster. For RomaAPI, select https://api.romaapi.com and use its own key. Fetch the model list to enable eligible models in bulk. Model access depends on the key and available upstream routes. Check the protocol table before choosing a manufacturer SDK.
 
 | Client format | Endpoint on your New API gateway |
 | --- | --- |
@@ -19,15 +21,16 @@ Create a Task Plugin channel, choose APIMaster, and save it with an [APIMaster A
 | Google Gemini text | `/v1beta/models/MODEL:generateContent` |
 | OpenAI image | `/v1/images/generations`, `/v1/images/edits` |
 | APIMaster async image and Midjourney | `/v1/images/generations/async`, `/v1/images/edits/async`, `/v1/midjourney/generations`. Query `GET /apimaster/tasks/TASK_ID`. |
-| Gemini native image | `/apimaster/gemini/v1beta/models/MODEL:generateContent` |
+| Gemini native image | `/v1beta/models/MODEL:generateContent` or `/apimaster/gemini/v1beta/models/MODEL:generateContent` |
 | OpenAI video | `POST /v1/videos`, `GET /v1/videos/TASK_ID`, and `GET /v1/videos/TASK_ID/content` |
 | APIMaster video | `POST /v1/videos/generations` or `POST /v1/video/generations`. Query `GET /v1/video/generations/TASK_ID`. |
-| Volcengine Ark Seedance | `/apimaster/ark/contents/generations/tasks` and its task-ID query |
+| Volcengine Ark Seedance | `/api/v3/contents/generations/tasks` or `/apimaster/ark/contents/generations/tasks` and its task-ID query |
 | Kling text-to-video and image-to-video | `/apimaster/kling/v1/videos/text2video` or `image2video`, then the corresponding path with the task ID |
 | MiniMax-H3 V2 | `/apimaster/minimax/v2/video_generation` and `/apimaster/minimax/v2/query/video_generation/TASK_ID` |
 | xAI Grok Imagine Video 1.5 | `/apimaster/xai/v1/videos/generations` and `GET /apimaster/xai/v1/videos/REQUEST_ID` |
 | Alibaba Wan 3 | `/apimaster/wan/api/v1/services/aigc/video-generation/video-synthesis` and `/apimaster/wan/api/v1/tasks/TASK_ID` |
-| Vidu Q4 | `/apimaster/vidu/ent/v2/` with `text2video`, `img2video`, `start-end2video` or `reference2video`, then `tasks/TASK_ID/creations` |
+| Kling Image 4.0 | `/v1/kling/kling-image-4.0/image-generation`, `long-image-generation`, then `tasks/TASK_ID` |
+| Vidu Q4 | Official `/ent/v2/img2video`, `/ent/v2/reference2video`, then `/ent/v2/tasks/TASK_ID/creations`. The legacy prefix `/apimaster/vidu/ent/v2/` also exists. Q4 text-only and first/last-frame generation have no verified production result |
 
 For manufacturer SDKs, set the API base URL to the corresponding prefix on your New API gateway. For example, an Ark SDK can use https://gateway.example/apimaster/ark in place of its original Ark base URL. Clients use New API downstream keys for authentication. Supported fields depend on the APIMaster model. Manufacturer-only operations, such as xAI video extension, are outside the listed routes.
 

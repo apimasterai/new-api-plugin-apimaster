@@ -1,13 +1,13 @@
 ---
 changelogVersion: 1
 plugin: "apimasterai_apimaster"
-version: "1.1.1"
+version: "1.2.0"
 locale: "zh-CN"
 ---
 # Changelog
 
-## [1.1.1]
+## [1.2.0]
 
-### Fixed
+### Changed
 
-- 通用视频提交按模型能力发送任务级幂等头，修复 MiniMax-H3、标准 Wan、Grok Imagine Video、Veo 等不支持幂等头的模型提交失败问题；保留图片、素材审核和支持幂等的视频模型的保护。
+- 图片和视频请求使用渠道配置的站点。适配 Nano Banana 3 的 Gemini 官方入口、Ark 创建和查询、Vidu Q4 图生及参考生视频、MiniMax 查询结果、可灵 Image 4.0 任务。新增 GPT Image 2.6 和 Seedream 5.5 模型 ID。

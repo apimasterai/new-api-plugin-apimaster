@@ -9,7 +9,7 @@ export const meta = {
     "en": "Chat, image and video generation through APIMaster",
     "zh-CN": "通过 APIMaster 接入聊天、图片和视频生成"
   },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": {
     "name": "APIMaster",
     "url": "https://github.com/apimasterai"
@@ -17,7 +17,7 @@ export const meta = {
   "website": "https://apimaster.ai",
   "baseUrl": "https://apimaster.ai",
   "allowedHosts": [
-    "apimaster.ai"
+    "api.apimaster.ai"
   ],
   "models": [
     "gpt-6.2-astra",
@@ -48,7 +48,17 @@ export const meta = {
     "wan3.0-video-prime",
     "veo-3.1-generate-preview",
     "veo-3.1-fast-generate-preview",
-    "veo-3.1-lite-generate-preview"
+    "veo-3.1-lite-generate-preview",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst",
+    "doubao-seedream-5-5-261028",
+    "gemini-3-pro-image",
+    "gemini-3-pro-image-preview",
+    "gemini-nano-banana-3",
+    "seedance-2.5-flash",
+    "kling-image-4.0",
+    "text-embedding-3-small",
+    "bge-m3"
   ],
   "fetchMode": "per_task",
   "auth": "api_key",
@@ -59,27 +69,45 @@ export const meta = {
   "relay": [
     {
       "incoming_path": "/v1/models",
-      "upstream_path": "https://apimaster.ai/v1/models"
+      "upstream_path": "/v1/models"
     },
     {
       "incoming_path": "/v1/chat/completions",
-      "upstream_path": "https://apimaster.ai/v1/chat/completions"
+      "upstream_path": "/v1/chat/completions"
     },
     {
       "incoming_path": "/v1/responses",
-      "upstream_path": "https://apimaster.ai/v1/responses"
+      "upstream_path": "/v1/responses"
     },
     {
       "incoming_path": "/v1/messages",
-      "upstream_path": "https://apimaster.ai/v1/messages"
+      "upstream_path": "/v1/messages"
     },
     {
       "incoming_path": "/v1/embeddings",
-      "upstream_path": "https://apimaster.ai/v1/embeddings"
+      "upstream_path": "/v1/embeddings"
     },
     {
       "incoming_path": "/v1beta/models/{model}:generateContent",
-      "upstream_path": "https://apimaster.ai/v1/chat/completions",
+      "upstream_path": "/v1beta/models/{model}:generateContent",
+      "models": ["gemini-nano-banana-3"],
+      "converter": "plugin"
+    },
+    {
+      "incoming_path": "/v1beta/models/{model}:generateContent",
+      "upstream_path": "/v1beta/models/{model}:generateContent",
+      "models": [
+        "gemini-3.1-pro-preview",
+        "gemini-nano-banana-2.1",
+        "gemini-3.1-flash-image",
+        "gemini-3.1-flash-image-preview",
+        "gemini-3-pro-image",
+        "gemini-3-pro-image-preview"
+      ]
+    },
+    {
+      "incoming_path": "/v1beta/models/{model}:generateContent",
+      "upstream_path": "/v1/chat/completions",
       "converter": "gemini_generate_content_to_openai_chat_completions"
     }
   ],
@@ -263,6 +291,59 @@ export const meta = {
       "path": "/apimaster/wan/api/v1/tasks/:task_id",
       "type": "query",
       "render": "queryWan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v3/contents/generations/tasks",
+      "type": "submit",
+      "decode": "arkVideo",
+      "render": "submitArk"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v3/contents/generations/tasks/:task_id",
+      "type": "query",
+      "render": "queryArk"
+    },
+    {
+      "method": "POST",
+      "path": "/ent/v2/img2video",
+      "type": "submit",
+      "decode": "viduImage",
+      "render": "submitVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/ent/v2/reference2video",
+      "type": "submit",
+      "decode": "viduReference",
+      "render": "submitVidu"
+    },
+    {
+      "method": "GET",
+      "path": "/ent/v2/tasks/:task_id/creations",
+      "type": "query",
+      "render": "queryVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/kling/kling-image-4.0/image-generation",
+      "type": "submit",
+      "decode": "klingImageJob",
+      "render": "submitKlingImage"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/kling/kling-image-4.0/long-image-generation",
+      "type": "submit",
+      "decode": "klingLong",
+      "render": "submitKlingImage"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/kling/kling-image-4.0/tasks/:task_id",
+      "type": "query",
+      "render": "queryKlingImage"
     }
   ],
   "usageSchema": {
@@ -287,7 +368,58 @@ export const meta = {
   }
 };
 
-const API = "https://apimaster.ai";
+function apiOrigin(ctx) {
+  const base = (ctx.baseUrl || "https://apimaster.ai").replace(/\/$/, "");
+  if (!["https://apimaster.ai", "https://api.apimaster.ai", "https://api.romaapi.com"].includes(base)) throw new Error("Unsupported channel Base URL");
+  return base;
+}
+
+// Older APIMaster channels use the website hostname, which serves /v1 only.
+export function prepareRequest(ctx, request) {
+  const origin = apiOrigin(ctx);
+  if (/:(?:generateContent|streamGenerateContent)(?:[?]|$)/.test(request.upstreamPath)) {
+    const operation = request.stream ? ":streamGenerateContent?alt=sse" : ":generateContent";
+    const path = "/v1beta/models/" + identifier(request.model) + operation;
+    if (origin === "https://apimaster.ai") return { url: "https://api.apimaster.ai" + path };
+    if (request.stream) return { path };
+  }
+  return null;
+}
+
+export function convertRequest(ctx, request) {
+  if (apiOrigin(ctx) !== "https://api.romaapi.com") {
+    return { body: request.body, nativeResponse: true };
+  }
+  if (request.stream) throw new Error("RomaAPI Nano Banana 3 supports non-streaming image generation");
+  const contents = request.body?.contents;
+  if (!Array.isArray(contents) || contents.length !== 1 || (contents[0]?.role && contents[0].role !== "user")) {
+    throw new Error("RomaAPI image generation requires one user turn with optional references");
+  }
+  const intent = geminiImage({
+    params: { operation: request.model + ":generateContent" },
+    body: { kind: "json", value: request.body },
+  });
+  const data = { ...intent.requestBody.data, model: intent.model };
+  // Roma delivers base64 by default. An explicit format is forwarded to the image provider.
+  delete data.response_format;
+  return { path: "/v1/images/generations", body: data, stream: false };
+}
+
+export function convertResponse(ctx, response) {
+  if (response.status < 200 || response.status >= 300) {
+    let details;
+    try { details = JSON.parse(response.body); } catch { details = {}; }
+    return { error: { status: response.status, message: safeReason(details), code: details.error?.code } };
+  }
+  const body = JSON.parse(response.body);
+  return { body: native.geminiImageResult(ctx, { data: body }) };
+}
+
+export function convertStreamEvent() {
+  // Native APIMaster streams pass directly through the host.
+  throw new Error("Streaming conversion is unavailable for this image route");
+}
+
 const paths = {
   image: "/v1/images/generations",
   image_edit: "/v1/images/edits",
@@ -297,11 +429,15 @@ const paths = {
   video: "/v1/videos/generations",
   video_compat: "/v1/video/generations",
   video_openai: "/v1/videos",
+  vidu_image: "/v1/wand/vidu/image-to-video",
+  vidu_ref: "/v1/wand/vidu/reference-to-video",
+  kling_image_gen: "/v1/kling/kling-image-4.0/image-generation",
+  kling_image_long: "/v1/kling/kling-image-4.0/long-image-generation",
   kling_text: "/kling/v1/videos/text2video",
   kling_image: "/kling/v1/videos/image2video",
   review: "/v1/seedance2/private-avatar/assets",
 };
-const videoActions = ["video", "video_compat", "video_openai", "kling_text", "kling_image"];
+const videoActions = ["video", "video_compat", "video_openai", "kling_text", "kling_image", "vidu_image", "vidu_ref"];
 const blockedFields = ["__proto__", "prototype", "constructor", "__fileref", "callback_url", "webhook_url", "notify_url", "webhook", "callback", "base_url", "upstream_url", "api_key", "authorization", "headers", "channel_id"];
 const privateAsset = /^asset:\/\/(task_[A-Za-z0-9_-]+)\/([0-9]{1,2})$/;
 const mediaFields = /^(url|image_url|video_url|audio_url|image_urls|video_urls|audio_urls|input_reference|first_frame_url|last_frame_url|first_frame_image|last_frame_image)$/i;
@@ -395,7 +531,6 @@ function approvedAssets(body) {
 }
 
 function credentials(ctx, json) {
-  if (ctx.baseUrl && !/^https:\/\/apimaster\.ai\/?$/.test(ctx.baseUrl)) throw new Error("Use https://apimaster.ai as the channel Base URL");
   const value = typeof ctx.apiKey === "string" && ctx.apiKey ? "Bearer " + ctx.apiKey : ctx.authHeader;
   if (typeof value !== "string" || !/^Bearer [^\s]+$/.test(value)) throw new Error("An APIMaster API key is required");
   const headers = { Authorization: value };
@@ -508,6 +643,13 @@ function safeReason(data) {
   return message.replace(/https?:\/\/[^\s"<>]+/gi, "[URL]").replace(/\b(?:Bearer\s+|sk-)[A-Za-z0-9_-]+/gi, "[credential]").slice(0, 400);
 }
 
+function klingOutputs(body) {
+  const entries = taskInfo(body).outputs;
+  return Array.isArray(entries) ? entries.filter(item => item && outputURL(item.url)).map(item => ({
+    type: "image", url: item.url, watermark_url: outputURL(item.watermark_url) || undefined, group_id: item.group_id
+  })) : [];
+}
+
 function imageEntries(body) {
   const data = taskInfo(body);
   const images = (body && Array.isArray(body.data) && !data.task_id ? body.data : null) ||
@@ -531,7 +673,7 @@ function imageEntries(body) {
 
 const statuses = {
   pending: "SUBMITTED", created: "SUBMITTED", submitted: "SUBMITTED",
-  queued: "QUEUED", running: "IN_PROGRESS", processing: "IN_PROGRESS", in_progress: "IN_PROGRESS",
+  queueing: "QUEUED", queued: "QUEUED", running: "IN_PROGRESS", processing: "IN_PROGRESS", in_progress: "IN_PROGRESS",
   succeeded: "SUCCESS", success: "SUCCESS", completed: "SUCCESS",
   failed: "FAILURE", error: "FAILURE", canceled: "FAILURE", cancelled: "FAILURE", expired: "FAILURE",
 };
@@ -551,6 +693,13 @@ export function buildSubmitRequest(ctx) {
   if (!path) throw new Error("Unsupported APIMaster operation");
   const payload = requireObject(ctx.requestBody);
   const data = translateAssets(clean(requireObject(payload.data)), ctx.originTasks || []);
+  if (ctx.action.startsWith("kling_image_") && Array.isArray(data.contents)) {
+    for (const item of data.contents) {
+      if (item?.type === "element" && !(typeof item.element_id === "string" && item.element_id.startsWith("preset:"))) {
+        throw new Error("Use a public Kling preset for an image element");
+      }
+    }
+  }
   if (ctx.action === "review" && (!Array.isArray(data.assets) || !data.assets.length || data.assets.length > 20 ||
       data.assets.some(asset => !asset || !outputURL(asset.url)))) {
     throw new Error("Submit 1 to 20 public HTTPS media URLs for review");
@@ -575,9 +724,9 @@ export function buildSubmitRequest(ctx) {
   if (files.length || ctx.action === "image_edit" || ctx.action === "image_edit_async") {
     const parts = [{ name: "model", value: model }];
     for (const name of Object.keys(data)) parts.push({ name, value: data[name] });
-    return { url: API + path, method: "POST", headers: taskHeaders(ctx, false, model), bodyType: "multipart", parts: parts.concat(files) };
+    return { url: apiOrigin(ctx) + path, method: "POST", headers: taskHeaders(ctx, false, model), bodyType: "multipart", parts: parts.concat(files) };
   }
-  return { url: API + path, method: "POST", headers: taskHeaders(ctx, true, model), body: { ...data, model } };
+  return { url: apiOrigin(ctx) + path, method: "POST", headers: taskHeaders(ctx, true, model), body: { ...data, model } };
 }
 
 export function parseSubmitResponse(ctx, response) {
@@ -588,8 +737,8 @@ export function parseSubmitResponse(ctx, response) {
   if (ctx.action === "midjourney") {
     return { taskId: identifier(body.id || data.task_id || data.id), taskData: { status: normalizeStatus(body.status || data.status) } };
   }
-  if (videoActions.includes(ctx.action) || ["image_async", "image_edit_async", "review"].includes(ctx.action)) {
-    return { taskId: identifier(data.task_id || data.id), taskData: { status: normalizeStatus(data.status) } };
+  if (videoActions.includes(ctx.action) || ["image_async", "image_edit_async", "review", "kling_image_gen", "kling_image_long"].includes(ctx.action)) {
+    return { taskId: identifier(data.task_id || body.task_id || data.id), taskData: { status: normalizeStatus(data.status || data.state || body.status) } };
   }
   const entries = imageEntries(body);
   if (!entries.length) throw new Error("APIMaster returned no images");
@@ -603,18 +752,20 @@ export function parseSubmitResponse(ctx, response) {
 export function buildQueryRequest(ctx) {
   const id = identifier(ctx.taskId);
   const model = identifier(ctx.upstreamModel || ctx.model);
-  const path = videoActions.includes(ctx.action) ? "/v1/videos/" + id :
+  const path = ctx.action.startsWith("kling_image_") ? "/v1/kling/kling-image-4.0/tasks/" + id :
+    ["vidu_image", "vidu_ref"].includes(ctx.action) ? "/v1/wand/vidu/tasks/" + id :
+    videoActions.includes(ctx.action) ? "/v1/videos/" + id :
     "/v1/tasks/" + id + (["review", "midjourney"].includes(ctx.action) ? "" : "?model=" + encodeURIComponent(model));
-  return { url: API + path, method: "GET", headers: credentials(ctx, false) };
+  return { url: apiOrigin(ctx) + path, method: "GET", headers: credentials(ctx, false) };
 }
 
 export function parseTaskResult(ctx, body, response) {
   if (!checkHTTP(response)) return { status: "UNKNOWN" };
   const data = ctx.action === "midjourney" && body && body.status ? body : taskInfo(body);
-  const status = normalizeStatus(data.status);
+  const status = normalizeStatus(data.status || data.state);
   if (status === "FAILURE") return { status, reason: safeReason(data) };
   if (status === "SUCCESS") {
-    if (ctx.action !== "review" && !videoActions.includes(ctx.action) && !imageEntries(body).length) return { status: "FAILURE", reason: "APIMaster returned no images" };
+    if (ctx.action !== "review" && !videoActions.includes(ctx.action) && !(ctx.action.startsWith("kling_image_") ? klingOutputs(body) : imageEntries(body)).length) return { status: "FAILURE", reason: "APIMaster returned no images" };
     return { status, progress: "100%" };
   }
   const percent = progress(data.progress);
@@ -633,6 +784,12 @@ export function extractUsage(ctx) {
     if (!Number.isSafeInteger(count) || count < 1 || count > 40) throw new Error("repeat must be 1 to 40");
     return { requests: count };
   }
+  if (ctx.action.startsWith("kling_image_")) {
+    const settings = data.settings || {};
+    const count = ctx.action === "kling_image_long" ? 1 : settings.result_type === "series" ? (settings.series_amount === "auto" ? 10 : settings.series_amount ?? 4) : settings.n ?? 1;
+    if (!Number.isSafeInteger(count) || count < 1 || count > 10) throw new Error("Invalid Kling image count");
+    return { requests: 1, image_count: count };
+  }
   const count = data.n === undefined ? 1 : Number(data.n);
   if (!Number.isSafeInteger(count) || count < 1) throw new Error("n must be a positive whole number");
   return { requests: 1, image_count: count };
@@ -646,7 +803,7 @@ export function extractUsageOnComplete(ctx, result, body) {
     const count = Array.isArray(tasks) ? tasks.filter(task => normalizeStatus(task.status) === "SUCCESS").length : 1;
     return { requests: count, image_count: imageEntries(body).length };
   }
-  if (!videoActions.includes(ctx.action)) return { requests: 1, image_count: imageEntries(body).length };
+  if (!videoActions.includes(ctx.action)) return { requests: 1, image_count: ctx.action.startsWith("kling_image_") ? klingOutputs(body).length : imageEntries(body).length };
   const data = taskInfo(body);
   const seconds = data.billing && data.billing.billable_seconds;
   return typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? { requests: 1, billable_seconds: seconds } : { requests: 1 };
@@ -660,6 +817,7 @@ export function extractUsageOnSubmit(ctx, body) {
 }
 
 export function listArtifacts(task) {
+  if (["vidu_image", "vidu_ref"].includes(task.action)) return [];
   if (!videoActions.includes(task.action) || task.status !== "SUCCESS") return [];
   const data = taskInfo(task.data);
   const files = [{ key: "video", type: "video" }];
@@ -671,7 +829,7 @@ export function buildContentRequest(ctx) {
   const action = ctx.artifactKey;
   if (action !== "video" && action !== "last-frame") throw new Error("Unknown artifact");
   const suffix = action === "video" ? "content" : "last-frame";
-  return { url: API + "/v1/videos/" + identifier(ctx.upstreamTaskId) + "/" + suffix, method: "GET", headers: credentials(ctx, false) };
+  return { url: apiOrigin(ctx) + "/v1/videos/" + identifier(ctx.upstreamTaskId) + "/" + suffix, method: "GET", headers: credentials(ctx, false) };
 }
 
 function statusForClient(status) {
@@ -699,10 +857,11 @@ function arkPayload(ctx) {
     "doubao-seedance-2-0-260128": "seedance-2.0",
     "doubao-seedance-2-0-fast-260128": "seedance-2.0-fast",
     "doubao-seedance-2-5-260628": "seedance-2.5",
+    "doubao-seedance-2-5-flash-261115": "seedance-2.5-flash",
   };
   const declaredModel = identifier(body.model);
   const model = Object.prototype.hasOwnProperty.call(aliases, declaredModel) ? aliases[declaredModel] : declaredModel;
-  if (!/^seedance-2\.(0(?:-fast|-mini)?|5)$/.test(model)) throw new Error("This Ark model does not have a verified APIMaster mapping");
+  if (!/^seedance-2\.(0(?:-fast|-mini)?|5(?:-flash)?)$/.test(model)) throw new Error("This Ark model does not have a verified APIMaster mapping");
   const fields = { ...body, model, aspect_ratio: body.ratio };
   delete fields.content;
   delete fields.ratio;
@@ -745,9 +904,14 @@ function xaiPayload(ctx) {
 function viduPayload(ctx, action) {
   const body = clean(requireObject(ctx.body && ctx.body.value));
   if (typeof body.model !== "string") throw new Error("A Vidu model is required");
-  if (body.model === "viduq4") body.model = "vidu-video-q4-preview";
+  if (["viduq4", "viduq4-preview"].includes(body.model)) body.model = "vidu-video-q4-preview";
   if (body.images !== undefined) validateMedia(body.images);
   if (body.model !== "vidu-video-q4-preview") throw new Error("This Vidu model does not have a verified APIMaster mapping");
+  if (action === "generate" || action === "referenceGenerate") {
+    if (action === "generate" && (!Array.isArray(body.images) || body.images.length !== 1)) throw new Error("Image-to-video requires one starting image");
+    if (action === "referenceGenerate" && !body.images?.length && !body.subjects?.length) throw new Error("Reference-to-video requires images or subjects");
+    return decode({ ...ctx, body: {kind: "json", value: body} }, action === "generate" ? "vidu_image" : "vidu_ref");
+  }
   if (action !== "textGenerate" && (!Array.isArray(body.images) || !body.images.length)) {
     throw new Error("This Vidu task requires image references");
   }
@@ -780,6 +944,7 @@ function geminiImage(ctx) {
     "gemini-3.1-flash-image": "gemini-3.1-flash-image-preview",
     "gemini-3-pro-image-preview": "gemini-3-pro-image",
     "gemini-3-pro-image": "gemini-3-pro-image",
+    "gemini-nano-banana-3": "gemini-nano-banana-3",
     "gemini-nano-banana-2.1": "gemini-nano-banana-2.1",
   };
   if (!Object.prototype.hasOwnProperty.call(aliases, match[1])) throw new Error("This Gemini image model does not have a verified APIMaster mapping");
@@ -843,6 +1008,13 @@ export const protocols = {
 };
 
 export const native = {
+  klingImageJob(ctx) { return decode({...ctx, model: "kling-image-4.0"}, "kling_image_gen"); },
+  klingLong(ctx) { return decode({...ctx, model: "kling-image-4.0"}, "kling_image_long"); },
+  submitKlingImage(_ctx, task) { return {task_id: task.task_id, status: statusForClient(task.status)}; },
+  queryKlingImage(ctx, task) {
+    if (!task) return readQuery(ctx);
+    return {task_id: task.task_id, object: "image", model: "kling-image-4.0", status: statusForClient(task.status), outputs: klingOutputs(task.data), error: task.status === "FAILURE" ? {message: safeReason(task)} : undefined};
+  },
   generateImage(ctx) { return decode(ctx, "image_async"); },
   editImage(ctx) { return decode(ctx, "image_edit_async"); },
   midjourney(ctx) { return decode(ctx, "midjourney"); },
@@ -910,8 +1082,9 @@ export const native = {
   submitArk(_ctx, task) { return { id: task.task_id }; },
   submitMiniMax(_ctx, task) { return { task_id: task.task_id }; },
   queryMiniMax(ctx, task) {
+    if (!task) return readQuery(ctx);
     const result = clientVideo(ctx, task);
-    return { task: { id: task.task_id, status: task.status === "SUCCESS" ? "succeeded" : statusForClient(task.status), video_url: result.url, error: result.error } };
+    return { task: { id: task.task_id, status: task.status === "SUCCESS" ? "succeeded" : statusForClient(task.status), video_url: result.url, content: result.url ? {url: result.url} : undefined, error: result.error } };
   },
   submitXAI(_ctx, task) { return { request_id: task.task_id }; },
   queryXAI(ctx, task) {
@@ -921,6 +1094,16 @@ export const native = {
   },
   submitVidu(_ctx, task) { return { task_id: task.task_id, state: "created" }; },
   queryVidu(ctx, task) {
+    if (!task) return readQuery(ctx);
+    if (["vidu_image", "vidu_ref"].includes(task.action)) {
+      const data = taskInfo(task.data);
+      const entries = Array.isArray(data.creations) ? data.creations : [];
+      const creations = entries.filter(item => item && outputURL(item.url)).map(item => ({
+        url: item.url, cover_url: outputURL(item.cover_url) || undefined,
+      }));
+      const state = { SUCCESS: "success", FAILURE: "failed", IN_PROGRESS: "processing" }[task.status] || "queueing";
+      return { task_id: task.task_id, state, creations, err_code: data.err_code };
+    }
     const result = clientVideo(ctx, task);
     const state = { SUCCESS: "success", FAILURE: "failed", IN_PROGRESS: "processing" }[task.status] || "queueing";
     return { task_id: task.task_id, state, creations: result.url ? [{ url: result.url }] : [], err_code: result.error && result.error.code };
@@ -944,7 +1127,10 @@ export const native = {
   queryArk(ctx, task) {
     if (!task) return readQuery(ctx);
     const result = clientVideo(ctx, task);
-    return { id: task.task_id, status: task.status === "SUCCESS" ? "succeeded" : statusForClient(task.status), content: { video_url: result.url, last_frame_url: result.last_frame_url }, usage: result.usage, error: result.error };
+    const raw = taskInfo(task.data).status;
+    const failure = ["expired", "cancelled"].includes(raw) ? raw : "failed";
+    const status = { SUCCESS: "succeeded", FAILURE: failure, IN_PROGRESS: "running" }[task.status] || "queued";
+    return { id: task.task_id, status, content: { video_url: result.url, last_frame_url: result.last_frame_url }, usage: result.usage, error: result.error };
   },
   queryKling(ctx, task) {
     if (!task) return readQuery(ctx);

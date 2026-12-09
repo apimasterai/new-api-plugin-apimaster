@@ -20,6 +20,8 @@ PLUGIN = "apimasterai_apimaster"
 MODELS = ["gpt-6.2-sol", "gpt-image-2", "seedance-2.5", "kling-v4", "claude-opus-5-5",
           "gemini-3.1-pro-preview", "gemini-3.1-flash-image-preview", "MiniMax-H3", "grok-imagine-video-1.5", "vidu-video-q4-preview", "wan3.0-video"]
 calls = []
+MODELS += ["gemini-nano-banana-3", "seedance-2.5-flash", "kling-image-4.0", "bge-m3"]
+ORIGIN = os.environ.get("TEST_ORIGIN", "https://apimaster.ai")
 ids = itertools.count()
 tasks = {}
 image = {"data": [{"url": "https://apimaster.ai/results/image.png", "b64_json": "iVBORw0KGgo="}]}
@@ -34,6 +36,10 @@ class Upstream(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer " + KEY:
             self.send_error(401)
             return
+        expected_host = "api.apimaster.ai" if ORIGIN == "https://apimaster.ai" and path.startswith("/v1beta/") else urlsplit(ORIGIN).hostname
+        if self.headers.get("Host") != expected_host:
+            self.send_error(421)
+            return
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         body = json.loads(raw) if raw and "application/json" in self.headers.get("Content-Type", "") else {}
         calls.append((self.command, path, body, raw, self.headers.get("Idempotency-Key")))
@@ -41,7 +47,7 @@ class Upstream(BaseHTTPRequestHandler):
         # carrying Idempotency-Key. Supported model and review fixtures must keep
         # their downstream task-scoped headers.
         if self.command == "POST" and path in ("/v1/videos", "/v1/videos/generations", "/v1/video/generations"):
-            supported = body.get("model") in ("seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "seedance-2.5", "vidu-video-q4-preview", "kling-v4", "kling-v4-flash", "magi-2", "pixverse-video-v6.0", "pixverse-video-c1")
+            supported = body.get("model") in ("seedance-2.5-flash", "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "seedance-2.5", "vidu-video-q4-preview", "kling-v4", "kling-v4-flash", "magi-2", "pixverse-video-v6.0", "pixverse-video-c1")
             key_header = self.headers.get("Idempotency-Key")
             if (supported and not (key_header or "").startswith("newapi-task_")) or (not supported and key_header):
                 self.send_response(400)
@@ -54,6 +60,22 @@ class Upstream(BaseHTTPRequestHandler):
             return
         if path == "/v1/models":
             result = {"object": "list", "data": [{"id": name, "object": "model"} for name in MODELS]}
+        elif path == "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent":
+            assert urlsplit(self.path).query == "alt=sse"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            chunk = {"candidates": [{"content": {"role": "model", "parts": [{"text": "OK"}]}, "finishReason": "STOP"}], "usageMetadata": {"totalTokenCount": 2}}
+            self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+            return
+        elif path == "/v1beta/models/gemini-3.1-pro-preview:generateContent":
+            result = {"candidates": [{"content": {"role": "model", "parts": [{"text": "OK"}]}, "finishReason": "STOP"}], "usageMetadata": {"totalTokenCount": 2}}
+        elif path == "/v1beta/models/gemini-nano-banana-3:generateContent":
+            result = {"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"iVBORw0KGgo="}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3,"totalTokenCount":5}}
+        elif path == "/v1/responses":
+            result = {"id":"resp_external_fixture","object":"response","status":"completed","model":body["model"],"output":[],"usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}
+        elif path == "/v1/embeddings":
+            result = {"object":"list","model":"bge-m3","data":[{"index":i,"object":"embedding","embedding":[0.1]*1024} for i in range(len(body["input"]))],"usage":{"prompt_tokens":2,"total_tokens":2}}
         elif path == "/v1/chat/completions":
             result = {"object": "chat.completion", "id": "chat_test", "model": MODELS[0], "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
         elif path == "/v1/messages":
@@ -74,6 +96,12 @@ class Upstream(BaseHTTPRequestHandler):
                 upstream_id = "asset_" + upstream_id
                 tasks[upstream_id] = {"data": {"id": upstream_id, "status": "completed", "result": {"usable_assets": [{"asset_id": "asset_private_upstream", "asset_type": "Image", "status": "Active"}]}}}
                 result = {"code": 200, "data": {"id": upstream_id, "status": "processing"}}
+            elif path.startswith("/v1/wand/vidu/"):
+                tasks[upstream_id] = {"task_id":upstream_id,"state":"success","creations":[{"url":"https://media.example/video.mp4"}]}
+                result = {"task_id":upstream_id,"state":"created"}
+            elif path.startswith("/v1/kling/kling-image-4.0/"):
+                tasks[upstream_id] = {"task_id":upstream_id,"status":"completed","outputs":[{"type":"image","url":"https://media.example/result.png"}]}
+                result = {"task_id":upstream_id,"status":"submitted"}
             elif path.startswith("/v1/images/"):
                 tasks[upstream_id] = {"data": {"task_id": upstream_id, "status": "succeeded", "result": {"images": image["data"]}}}
                 result = {"code": 200, "data": [{"task_id": upstream_id, "status": "submitted"}]}
@@ -152,13 +180,15 @@ with open("runtime.log", "wb") as log:
         password = "Test-Only-" + secrets.token_hex(16)
         manage(boot, "POST", "/api/setup", json={"username": "pluginroot", "password": password, "confirmPassword": password})
         admin = login("pluginroot", password)
+        # Host CPU load is shared with processes outside this fixture's network namespace.
+        manage(admin, "PUT", "/api/option/", json={"key": "performance_setting.monitor_cpu_threshold", "value": "100"})
         source = (Path(os.environ["PLUGIN_ROOT"]) / "plugin.js").read_text()
         installed = manage(admin, "POST", "/api/plugin/task", json={"source": source, "sourceSha256": hashlib.sha256(source.encode()).hexdigest()})
         assert installed["meta"]["key"] == PLUGIN
         for key in ("ModelRatio", "ModelPrice"):
             manage(admin, "PUT", "/api/option/", json={"key": key, "value": json.dumps({model: 1 for model in MODELS})})
         channel = {"type": 61, "name": "APIMaster test", "status": 1, "group": "default", "models": ",".join(MODELS),
-                   "key": KEY, "base_url": "https://apimaster.ai", "setting": json.dumps({"task_plugin_key": PLUGIN})}
+                   "key": KEY, "base_url": ORIGIN, "setting": json.dumps({"task_plugin_key": PLUGIN})}
         manage(admin, "POST", "/api/channel/", json={"mode": "single", "channel": channel})
         channel_id = manage(admin, "GET", "/api/channel/")["items"][0]["id"]
         assert set(manage(admin, "GET", f"/api/channel/fetch_models/{channel_id}")) == set(MODELS)
@@ -173,15 +203,27 @@ with open("runtime.log", "wb") as log:
         assert claude["content"][0]["text"] == "OK"
         gemini = call(owner, "POST", "/v1beta/models/gemini-3.1-pro-preview:generateContent", json={"contents": [{"role": "user", "parts": [{"text": "OK"}]}]}).json()
         assert gemini["candidates"][0]["content"]["parts"][0]["text"] == "OK"
-        assert calls[-1][1] == "/v1/chat/completions" and calls[-1][2]["model"] == "gemini-3.1-pro-preview"
+        assert calls[-1][1] == "/v1beta/models/gemini-3.1-pro-preview:generateContent"
+        streamed = call(owner, "POST", "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse",
+                        json={"contents": [{"parts": [{"text": "OK"}]}]})
+        events = [json.loads(line[5:]) for line in streamed.iter_lines() if line.startswith(b"data:") and line[5:].strip() != b"[DONE]"]
+        assert any(e.get("candidates") for e in events) and any(e.get("usageMetadata") for e in events)
         print("PASS OpenAI Chat, Anthropic Messages and Google generateContent", flush=True)
+        img = call({"x-goog-api-key": owner["Authorization"].removeprefix("Bearer ")}, "POST", "/v1beta/models/gemini-nano-banana-3:generateContent", json={"contents":[{"parts":[{"text":"Blue cup"}]}],"generationConfig":{"responseModalities":["IMAGE"]}}).json()
+        assert img["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
+        embedding = call(owner,"POST","/v1/embeddings",json={"model":"bge-m3","input":["a","b"],"encoding_format":"float"}).json()
+        assert [len(row["embedding"]) for row in embedding["data"]] == [1024,1024]
+        stored = call(owner,"POST","/v1/responses",json={"model":MODELS[0],"input":"hello","store":True}).json()
+        assert stored["id"] == "resp_external_fixture"
+        assert call(owner,"GET","/v1/responses/"+stored["id"],expected=None).status_code==404
+        print("PASS official Gemini image path, embeddings batch and reproduced Responses retrieval limitation",flush=True)
         request = {"model": "gpt-image-2", "prompt": "paper kite"}
         for format_name, field in (("url", "url"), ("b64_json", "b64_json")):
             result = call(owner, "POST", "/v1/images/generations", json={**request, "response_format": format_name}).json()
             assert result["data"][0][field]
         result = call(owner, "POST", "/v1/images/edits", data=request, files={"image": ("fixture.png", b"fixture image", "image/png")}).json()
         assert result["data"][0]["url"] and b"fixture image" in calls[-1][3]
-        submitted = call(owner, "POST", "/v1/images/generations/async", json=request).json()
+        submitted = call(owner, "POST", "/v1/images/generations/async", json={**request, "model": "gemini-nano-banana-3"}).json()
         task = submitted["data"][0]["task_id"]
         assert "upstream" not in task
         assert poll(owner, f"/apimaster/tasks/{task}", "completed")["result"]["images"][0]["url"]
@@ -201,6 +243,11 @@ with open("runtime.log", "wb") as log:
         assert not call(other, "GET", f"/v1/videos/{task}", expected=None).ok
         print("PASS video submission, polling, content and ownership", flush=True)
         vendors = (
+            ("/api/v3/contents/generations/tasks", {"model":"doubao-seedance-2-5-flash-261115","content":[{"type":"text","text":"Birds"}]}, ("id",), "/v1/videos/generations", "/api/v3/contents/generations/tasks/{}", ("status",), "succeeded"),
+            ("/ent/v2/img2video", {"model":"viduq4-preview","images":["https://media.example/input.png"]}, ("task_id",), "/v1/wand/vidu/image-to-video", "/ent/v2/tasks/{}/creations", ("state",), "success"),
+            ("/ent/v2/reference2video", {"model":"viduq4-preview","prompt":"Move","subjects":[{"name":"bird","images":["https://media.example/input.png"]}]}, ("task_id",), "/v1/wand/vidu/reference-to-video", "/ent/v2/tasks/{}/creations", ("state",), "success"),
+            ("/v1/kling/kling-image-4.0/image-generation", {"prompt":"poster"}, ("task_id",), "/v1/kling/kling-image-4.0/image-generation", "/v1/kling/kling-image-4.0/tasks/{}", ("status",), "completed"),
+            ("/v1/kling/kling-image-4.0/long-image-generation", {"contents":[{"type":"prompt","text":"poster"}],"settings":{"skill":"webpage"}}, ("task_id",), "/v1/kling/kling-image-4.0/long-image-generation", "/v1/kling/kling-image-4.0/tasks/{}", ("status",), "completed"),
             ("/apimaster/ark/contents/generations/tasks", {"model": "doubao-seedance-2-5-260628", "content": [{"type": "text", "text": "Birds"}]}, ("id",), "/v1/videos/generations", "/apimaster/ark/contents/generations/tasks/{}", ("status",), "succeeded"),
             ("/apimaster/minimax/v2/video_generation", {"model": "MiniMax-H3", "content": [{"type": "text", "text": "Birds"}]}, ("task_id",), "/v1/video/generations", "/apimaster/minimax/v2/query/video_generation/{}", ("task", "status"), "succeeded"),
             ("/apimaster/xai/v1/videos/generations", {"model": "grok-imagine-video-1.5", "prompt": "Birds"}, ("request_id",), "/v1/videos/generations", "/apimaster/xai/v1/videos/{}", ("status",), "done"),

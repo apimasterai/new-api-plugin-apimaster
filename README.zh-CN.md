@@ -5,11 +5,13 @@ locale: zh-CN
 
 配置一个 APIMaster 渠道即可接入文本、图片和视频。插件负责转换已验证的协议，请求受 APIMaster Key 的模型权限约束。
 
+Nano Banana 3 支持从 Gemini 官方路径生成图片。Ark 和 Vidu 的部分操作支持官方路径。两站的线上结果、各模型的工具和流式支持、Responses 查询限制见[兼容性报告](COMPATIBILITY.md)。
+
 ## 安装和配置
 
 使用 New API v1.0.0-rc.52 或兼容的更新版本。以 Root 登入社区插件市场，搜索 **80243969**，安装并启用 APIMaster。测试环境可在 **任务插件 → 上传插件** 导入本版本的 plugin.js。
 
-新建一个 Task Plugin 渠道并选择 APIMaster，填写 [APIMaster API Key](https://apimaster.ai/console/keys) 和 New API 分组，保持 Base URL 为 https://apimaster.ai。保存后拉取模型列表并批量启用。客户端使用客户网关发放的 Key。厂商 SDK 的接口覆盖以 [英文接口表](README.md) 为准。
+新建一个 Task Plugin 渠道并选择 APIMaster，填写 [APIMaster API Key](https://apimaster.ai/console/keys) 和 New API 分组，APIMaster 的 Base URL 填 https://apimaster.ai 或 https://api.apimaster.ai。RomaAPI 渠道请填写 https://api.romaapi.com 并使用 RomaAPI 的 Key。保存后拉取模型列表并批量启用。客户端使用客户网关发放的 Key。厂商 SDK 的接口覆盖以 [英文接口表](README.md) 为准。
 
 现有的 OpenAI 聊天接口继续可用。新版加入 Anthropic Messages、Gemini 文本、OpenAI 图片生成和编辑、异步图片和视频任务，以及 Gemini 图片、Ark Seedance、可灵、MiniMax-H3、xAI、Wan 和 Vidu 的部分原生接口。厂商 SDK 通过对应的网关前缀调用。具体可用参数由所选模型决定。
 
