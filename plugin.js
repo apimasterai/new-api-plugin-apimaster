@@ -9,7 +9,7 @@ export const meta = {
     "en": "Chat, image and video generation through APIMaster",
     "zh-CN": "通过 APIMaster 接入聊天、图片和视频生成"
   },
-  "version": "1.4.0",
+  "version": "2.0.0",
   "author": {
     "name": "APIMaster",
     "url": "https://github.com/apimasterai"
@@ -20,6 +20,7 @@ export const meta = {
     "api.apimaster.ai"
   ],
   "models": [
+    "happywan",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
     "gpt-image-2",
@@ -58,7 +59,13 @@ export const meta = {
     "seedance-2.5-flash",
     "kling-image-4.0",
     "text-embedding-3-small",
-    "bge-m3"
+    "bge-m3",
+    "happywan-prime",
+    "seedance-2.0-intl",
+    "seedance-2.0-fast-intl",
+    "seedance-2.0-mini-intl",
+    "seedance-2.5-intl",
+    "wan3.0-video-prime-intl"
   ],
   "fetchMode": "per_task",
   "auth": "api_key",
@@ -73,24 +80,30 @@ export const meta = {
     },
     {
       "incoming_path": "/v1/chat/completions",
-      "upstream_path": "/v1/chat/completions"
+      "upstream_path": "/v1/chat/completions",
+      "converter": "plugin"
     },
     {
       "incoming_path": "/v1/responses",
-      "upstream_path": "/v1/responses"
+      "upstream_path": "/v1/responses",
+      "converter": "plugin"
     },
     {
       "incoming_path": "/v1/messages",
-      "upstream_path": "/v1/messages"
+      "upstream_path": "/v1/messages",
+      "converter": "plugin"
     },
     {
       "incoming_path": "/v1/embeddings",
-      "upstream_path": "/v1/embeddings"
+      "upstream_path": "/v1/embeddings",
+      "converter": "plugin"
     },
     {
       "incoming_path": "/v1beta/models/{model}:generateContent",
       "upstream_path": "/v1beta/models/{model}:generateContent",
-      "models": ["gemini-nano-banana-3"],
+      "models": [
+        "gemini-nano-banana-3"
+      ],
       "converter": "plugin"
     },
     {
@@ -103,12 +116,13 @@ export const meta = {
         "gemini-3.1-flash-image-preview",
         "gemini-3-pro-image",
         "gemini-3-pro-image-preview"
-      ]
+      ],
+      "converter": "plugin"
     },
     {
       "incoming_path": "/v1beta/models/{model}:generateContent",
       "upstream_path": "/v1/chat/completions",
-      "converter": "gemini_generate_content_to_openai_chat_completions"
+      "converter": "gemini_generate_content_to_openai_chat_completions+plugin"
     }
   ],
   "routes": [
@@ -444,15 +458,34 @@ export const meta = {
       "unitLabel": "request"
     },
     "image_resolution": {
-      "enum": ["1K", "2K", "4K", "8K", "unknown"],
+      "enum": [
+        "0.5K",
+        "1K",
+        "2K",
+        "4K",
+        "8K",
+        "unknown"
+      ],
       "description": "Reported output tier, or requested tier when the result omits it"
     },
     "image_resolution_source": {
-      "enum": ["requested", "reported", "unknown"],
+      "enum": [
+        "requested",
+        "reported",
+        "unknown"
+      ],
       "description": "Origin of the current image tier"
     },
-    "image_width": { "type": "number", "unit": "count", "unitLabel": "pixel" },
-    "image_height": { "type": "number", "unit": "count", "unitLabel": "pixel" },
+    "image_width": {
+      "type": "number",
+      "unit": "credit",
+      "description": "Pixels"
+    },
+    "image_height": {
+      "type": "number",
+      "unit": "credit",
+      "description": "Pixels"
+    },
     "image_count": {
       "type": "number",
       "unit": "count",
@@ -465,8 +498,110 @@ export const meta = {
     "billable_seconds": {
       "type": "number",
       "unit": "second"
+    },
+    "reference_images": {
+      "type": "number",
+      "unit": "count"
+    },
+    "reference_videos": {
+      "type": "number",
+      "unit": "count"
+    },
+    "reference_audio": {
+      "type": "number",
+      "unit": "count"
+    },
+    "input_seconds": {
+      "type": "number",
+      "unit": "second"
+    },
+    "output_seconds": {
+      "type": "number",
+      "unit": "second"
+    },
+    "video_tokens": {
+      "type": "number",
+      "unit": "token"
+    },
+    "reference_video": {
+      "type": "boolean"
+    },
+    "layered": {
+      "type": "boolean"
+    },
+    "with_audio": {
+      "type": "boolean"
+    },
+    "quality": {
+      "enum": [
+        "unknown",
+        "low",
+        "medium",
+        "high",
+        "standard",
+        "hd"
+      ]
+    },
+    "generation_mode": {
+      "enum": [
+        "text",
+        "image",
+        "frames",
+        "reference",
+        "pro",
+        "std",
+        "master",
+        "normal",
+        "fast",
+        "turbo",
+        "relax",
+        "edit",
+        "extend",
+        "webpage", "ecommerce_short", "ecommerce_medium", "ecommerce_long",
+        "omni"
+      ]
+    },
+    "video_resolution": {
+      "enum": [
+        "unknown",
+        "360P",
+        "480P",
+        "540P",
+        "720P",
+        "768P",
+        "1080P",
+        "2K",
+        "4K"
+      ]
     }
-  }
+  },
+  "usageExamples": [
+    {
+      "label": "720P · 5s",
+      "facts": {
+        "requests": 1,
+        "image_resolution": "unknown",
+        "image_resolution_source": "unknown",
+        "image_width": 0,
+        "image_height": 0,
+        "image_count": 0,
+        "requested_seconds": 5,
+        "billable_seconds": 5,
+        "reference_images": 0,
+        "reference_videos": 0,
+        "reference_audio": 0,
+        "input_seconds": 0,
+        "output_seconds": 0,
+        "video_tokens": 0,
+        "reference_video": false,
+        "layered": false,
+        "with_audio": false,
+        "quality": "unknown",
+        "generation_mode": "text",
+        "video_resolution": "720P"
+      }
+    }
+  ]
 };
 
 function apiOrigin(ctx) {
@@ -488,8 +623,8 @@ export function prepareRequest(ctx, request) {
 }
 
 export function convertRequest(ctx, request) {
-  if (apiOrigin(ctx) !== "https://api.romaapi.com") {
-    return { body: request.body, nativeResponse: true };
+  if (apiOrigin(ctx) !== "https://api.romaapi.com" || request.model !== "gemini-nano-banana-3" || !request.body?.contents) {
+    return { body: request.body, stream: !!request.stream };
   }
   if (request.stream) throw new Error("This model supports non-streaming image generation");
   const contents = request.body?.contents;
@@ -503,7 +638,7 @@ export function convertRequest(ctx, request) {
   const data = { ...intent.requestBody.data, model: intent.model };
   // Roma delivers base64 by default. An explicit format is forwarded to the image provider.
   delete data.response_format;
-  return { path: "/v1/images/generations", body: data, stream: false };
+  return { path: "/v1/images/generations", body: data, stream: false, state: { geminiImage: true } };
 }
 
 export function convertResponse(ctx, response) {
@@ -512,13 +647,35 @@ export function convertResponse(ctx, response) {
     try { details = JSON.parse(response.body); } catch { details = {}; }
     return { error: { status: response.status, message: safeReason(details), code: "generation_failed" } };
   }
-  const body = JSON.parse(response.body);
-  return { body: native.geminiImageResult(ctx, { data: body }) };
+  let body;
+  try { body = JSON.parse(response.body); } catch { return relayFailure(); }
+  if (relayError(body)) return relayFailure();
+  return { body: ctx.state?.geminiImage ? native.geminiImageResult(ctx, { data: body }) : body };
 }
 
-export function convertStreamEvent() {
-  // Native APIMaster streams pass directly through the host.
-  throw new Error("Streaming conversion is unavailable for this image route");
+function relayError(body) {
+  if (Array.isArray(body?.candidates) && body.candidates.some(candidate =>
+      Array.isArray(candidate?.content?.parts) && candidate.content.parts.some(part => part?.fileData?.fileUri || part?.file_data?.file_uri))) return true;
+  return !body || typeof body !== "object" || body.error || body.type === "error" ||
+    body.type === "response.failed" || body.response?.error || body.status === "failed" ||
+    body.success === false || Number(body.code) >= 400 || body.data?.error ||
+    (Array.isArray(body.choices) && body.choices.some(choice => choice?.error || choice?.finish_reason === "error")) ||
+    (body.message && !body.type && !body.choices && !body.candidates);
+}
+
+function relayFailure() {
+  return { error: { status: 502, message: "Generation failed", code: "generation_failed" } };
+}
+
+export function convertStreamEvent(ctx, input) {
+  if (input.done) return {};
+  if (input.event === "error" || input.event === "response.failed") return relayFailure();
+  if (input.data === "[DONE]") return { events: [{ data: input.data }] };
+  if (!input.data) return {};
+  let data;
+  try { data = JSON.parse(input.data); } catch { return relayFailure(); }
+  if (relayError(data)) return relayFailure();
+  return { events: [{ event: input.event, data }] };
 }
 
 const paths = {
@@ -634,7 +791,7 @@ function approvedAssets(body) {
 function credentials(ctx, json) {
   const value = typeof ctx.apiKey === "string" && ctx.apiKey ? "Bearer " + ctx.apiKey : ctx.authHeader;
   if (typeof value !== "string" || !/^Bearer [^\s]+$/.test(value)) throw new Error("A channel API key is required");
-  const headers = { Authorization: value };
+  const headers = { Authorization: value, "X-Task-Privacy": "neutral-v2" };
   if (json) headers["Content-Type"] = "application/json";
   return headers;
 }
@@ -812,6 +969,9 @@ export function buildSubmitRequest(ctx) {
   if (ctx.action === "review" && Object.prototype.hasOwnProperty.call(data, "group_id")) {
     throw new Error("Use a new private review group for this New API account");
   }
+  if (ctx.action === "image" || ctx.action === "image_edit") data.response_format = "b64_json";
+  if (ctx.action === "image" && apiOrigin(ctx) === "https://api.romaapi.com" &&
+      (ctx.upstreamModel || ctx.model) === "gemini-nano-banana-3") delete data.response_format;
   const uploads = ctx.files || [];
   if (!Array.isArray(payload.files)) throw new Error("Invalid media references");
   const files = payload.files.map(part => {
@@ -834,6 +994,15 @@ export function buildSubmitRequest(ctx) {
   return { url: apiOrigin(ctx) + path, method: "POST", headers: taskHeaders(ctx, true, model), body: { ...data, model } };
 }
 
+function inlineImages(body) {
+  return imageEntries(body).map(({ b64_json }) => {
+    if (typeof b64_json !== "string" || !geminiImageMime(b64_json) || /[^A-Za-z0-9+/=]/.test(b64_json)) {
+      throw new Error("Image unavailable");
+    }
+    return { b64_json };
+  });
+}
+
 export function parseSubmitResponse(ctx, response) {
   if (!checkHTTP(response)) throw new Error(safeReason(response.body || {}));
   const body = response.body || {};
@@ -845,7 +1014,7 @@ export function parseSubmitResponse(ctx, response) {
   if (videoActions.includes(ctx.action) || ["image_async", "image_edit_async", "review", "kling_image_gen", "kling_image_long"].includes(ctx.action)) {
     return { taskId: identifier(data.task_id || body.task_id || data.id), taskData: { status: normalizeStatus(data.status || data.state || body.status) } };
   }
-  const entries = imageEntries(body);
+  const entries = inlineImages(body);
   if (!entries.length) throw new Error("Generation returned no images");
   return {
     taskId: identifier(ctx.publicTaskId),
@@ -894,7 +1063,7 @@ function imageSpec(record) {
     const edge = Math.max(width, height);
     if ([1024, 2048, 4096, 8192].includes(edge)) facts.image_resolution = edge / 1024 + "K";
   }
-  if (/^[1248]K$/.test(text)) facts.image_resolution = text;
+  if (text === "0.5K" || /^[1248]K$/.test(text)) facts.image_resolution = text;
   if (text === "UNKNOWN") facts.image_resolution = "unknown";
   return facts;
 }
@@ -927,46 +1096,163 @@ function storedImageSpec(body) {
   return { resolution: facts.image_resolution, width: facts.image_width, height: facts.image_height };
 }
 
+function mediaFacts(ctx) {
+  const d = ctx.requestBody.data;
+  const meta = d.metadata || {};
+  const records = [d, meta, meta.input, meta.parameters, d.input, d.parameters, d.settings].filter(v => v && typeof v === "object");
+  let images = (ctx.requestBody.files || []).filter(file => file.name !== "mask").length;
+  let videos = 0, audio = 0;
+  const count = v => Array.isArray(v) ? v.length : v ? 1 : 0;
+  for (const obj of records) {
+    for (const [key, value] of Object.entries(obj)) {
+      if (/^(images?|image_urls?|reference_images?|first_frame(_image|_url)?|last_frame(_image|_url)?|input_reference|start_image|end_image|image_list|image_with_roles|image_tail)$/.test(key)) images += count(value);
+      if (/^(videos?|video_urls?|reference_videos?|input_video|video_with_roles|video_list)$/.test(key)) videos += count(value);
+      if (/^(audio_urls?|reference_audios?|audio_with_roles|audio_list)$/.test(key)) audio += count(value);
+      if (["content","contents","media","subjects"].includes(key) && Array.isArray(value)) {
+        for (const item of value) {
+          if (item?.images) images += count(item.images);
+          else if (item?.image_url || ["image","reference_image","first_frame","last_frame","refer_image","style_refer_image","subject_refer_image"].includes(item?.type)) images++;
+          else if (item?.video_url || ["video","reference_video"].includes(item?.type)) videos++;
+          else if (item?.audio_url || ["audio","reference_audio"].includes(item?.type)) audio++;
+        }
+      }
+    }
+  }
+  const value = (...keys) => {
+    for (const record of records) for (const key of keys) if (record[key] != null) return record[key];
+  };
+  const quality = String(value("quality") || "").toLowerCase();
+  const mode = String(value("mode","generation_mode","speed","action") || "").toLowerCase();
+  const skill = d.settings?.skill;
+  const length = ["short","long"].includes(d.settings?.length) ? d.settings.length : "medium";
+  const video = videoActions.includes(ctx.action);
+  const automatic = videos ? "reference" : images > 1 ? "frames" : images ? "image" : "text";
+  return {
+    reference_images: images, reference_videos: videos, reference_audio: audio, reference_video: videos > 0,
+    generation_mode: ctx.action === "kling_image_long" ? (skill === "webpage" ? "webpage" : "ecommerce_" + length) :
+      ctx.action === "midjourney" ? (["fast","turbo"].includes(d.speed) ? d.speed : "relax") :
+      ["pro","std","master","normal","fast","turbo","relax","edit","extend","omni"].includes(mode) ? mode :
+      (mode === "referencegenerate" || ctx.action === "vidu_ref" ? "reference" : automatic),
+    quality: ["low","medium","high","standard","hd"].includes(quality) ? quality : "unknown",
+    layered: !!value("layers","layered","layer_count"),
+    with_audio: video && !["false","off","0","silent","disabled"].includes(String(value("generate_audio","generateAudio","sound","audio","enable_audio") ?? true).toLowerCase()),
+  };
+}
+
+function videoTier(value) {
+  let text = String(value || "").trim().toUpperCase().split("-")[0];
+  const dims = /^(\d+)X(\d+)$/.exec(text);
+  if (dims) text = Math.min(Number(dims[1]), Number(dims[2])) + "P";
+  if (text === "2160P") text = "4K";
+  if (text === "1440P") text = "2K";
+  return ["360P","480P","540P","720P","768P","1080P","2K","4K"].includes(text) ? text : undefined;
+}
+
+function measured(value) {
+  if (!["string","number"].includes(typeof value) || String(value).trim() === "") return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 3600 ? n : undefined;
+}
+
+function videoSettlement(body) {
+  const data = taskInfo(body);
+  const bill = data.billing || body.billing || {};
+  const meter = data.video_meter || body.video_meter || {};
+  const facts = { requests: 1 };
+  const resolution = videoTier(bill.resolution || bill.tariff_variant || data.resolution || data.size || data.metadata?.resolution);
+  if (resolution) facts.video_resolution = resolution;
+  const input = measured(meter.input_video_seconds ?? bill.billable_input_video_seconds ?? bill.input_video_seconds);
+  const output = measured(meter.output_video_seconds ?? bill.output?.billable_seconds ?? data.seconds ?? data.duration ?? data.usage?.duration);
+  const seconds = measured(bill.billable_seconds ?? meter.billable_seconds ?? data.billable_seconds);
+  if (input !== undefined) facts.input_seconds = input;
+  if (input > 0 || /-input$/i.test(bill.tariff_variant || "")) facts.reference_video = true;
+  if (output !== undefined) facts.output_seconds = output;
+  if (seconds !== undefined) facts.billable_seconds = seconds;
+  else if (output > 0) facts.billable_seconds = output;
+  const tokens = Number(bill.actual_video_tokens ?? data.usage?.completion_tokens ?? data.usage?.video_tokens);
+  if (Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 2147483647) facts.video_tokens = tokens;
+  return facts;
+}
+
+// Legacy hosts multiply every numeric ratio. A duration, pixel size or
+// reference count must never become an extra multiplier on a fixed price.
 export function extractUsage(ctx) {
-  if (ctx.action === "review") return { requests: 0 };
-  const data = ctx.requestBody.data;
+  const facts = requestFacts(ctx);
+  if (ctx.usagePurpose !== "billing_ratios") return facts;
   if (videoActions.includes(ctx.action)) {
-    const seconds = Number(data.duration !== undefined ? data.duration : data.seconds);
-    return Number.isFinite(seconds) && seconds > 0 ? { requests: 1, requested_seconds: seconds } : { requests: 1 };
+    const data = ctx.requestBody.data;
+    const duration = measured(data.duration ?? data.seconds);
+    return duration ? { requests: 1, requested_seconds: duration } : { requests: 1 };
+  }
+  if (ctx.action === "midjourney" || ctx.action === "review") return { requests: facts.requests };
+  return { requests: 1, image_count: facts.image_count };
+}
+
+function requestFacts(ctx) {
+  if (ctx.action === "review") return { requests: 0, billable_seconds: 0, video_tokens: 0, reference_video: false, video_resolution: "unknown" };
+  const data = ctx.requestBody.data;
+  const facts = mediaFacts(ctx);
+  if (videoActions.includes(ctx.action)) {
+    const params = data.metadata?.parameters || data.parameters || {};
+    const model = String(ctx.upstreamModel || ctx.model).toLowerCase();
+    const veo = model.startsWith("veo-");
+    const happy = model === "happywan" || model === "happywan-prime";
+    const fallback = veo ? 8 : model === "minimax-h3" ? 4 : 5;
+    const auto = happy ? 45 : model.startsWith("seedance-2.0") ? 15 : 30;
+    const raw = (veo ? data.metadata?.durationSeconds : undefined) ??
+      data.duration ?? data.seconds ?? data.metadata?.duration ?? params.duration;
+    const seconds = Number(raw) === -1 ? auto : measured(raw ?? fallback);
+    if (!seconds) throw new Error("Invalid duration");
+    const target = (veo ? data.metadata?.resolution : undefined) ??
+      data.resolution ?? data.size ?? data.metadata?.resolution ?? params.resolution ?? data.settings?.resolution;
+    let resolution = videoTier(target);
+    if (!target) {
+      if (happy) resolution = data.content && !data.metadata?.parameters ? "720P" : "1080P";
+      else if (model === "wan3.0-video" || model === "magi-2") resolution = "1080P";
+      else if (model === "minimax-h3") resolution = "768P";
+      else if (veo || /^(seedance-|kling-v4|wan3.0-video-prime)/.test(model)) resolution = "720P";
+    }
+    resolution = resolution || "unknown";
+    const result = { ...facts, input_seconds: 0, output_seconds: 0, requests: 1, requested_seconds: seconds, billable_seconds: seconds, video_resolution: resolution };
+    if (/^seedance-.*-intl$/i.test(ctx.upstreamModel || ctx.model)) {
+      const pixels = ({"480P":450000,"720P":983040,"1080P":2200000,"4K":9000000})[resolution] || 9000000;
+      result.video_tokens = Math.ceil(pixels * (24 * seconds + 1) / 1024);
+    }
+    return result;
   }
   if (ctx.action === "midjourney") {
     const count = data.repeat === undefined ? 1 : Number(data.repeat);
     if (!Number.isSafeInteger(count) || count < 1 || count > 40) throw new Error("repeat must be 1 to 40");
-    return { requests: count, ...requestSpec(data) };
+    return { requests: count, ...requestSpec(data), ...facts };
   }
   if (ctx.action.startsWith("kling_image_")) {
     const settings = data.settings || {};
+    const spec = requestSpec(data);
+    if (spec.image_resolution === "unknown") spec.image_resolution = ctx.action === "kling_image_long" ? "1K" : "2K";
     const count = ctx.action === "kling_image_long" ? 1 : settings.result_type === "series" ? (settings.series_amount === "auto" ? 10 : settings.series_amount ?? 4) : settings.n ?? 1;
     if (!Number.isSafeInteger(count) || count < 1 || count > 10) throw new Error("Invalid Kling image count");
-    return { requests: 1, image_count: count, ...requestSpec(data) };
+    return { requests: 1, image_count: count, ...spec, ...facts };
   }
   const count = data.n === undefined ? 1 : Number(data.n);
   if (!Number.isSafeInteger(count) || count < 1) throw new Error("n must be a positive whole number");
-  return { requests: 1, image_count: count, ...requestSpec(data) };
+  return { requests: 1, image_count: count, ...requestSpec(data), ...facts };
 }
 
 export function extractUsageOnComplete(ctx, result, body) {
   if (result.status !== "SUCCESS") return null;
-  if (ctx.action === "review") return { requests: 0 };
+  if (ctx.action === "review") return { requests: 0, billable_seconds: 0, video_tokens: 0, reference_video: false, video_resolution: "unknown" };
   if (ctx.action === "midjourney") {
     const tasks = body && body.tasks;
     const count = Array.isArray(tasks) ? tasks.filter(task => normalizeStatus(task.status) === "SUCCESS").length : 1;
     return { requests: count, image_count: imageEntries(body).length, ...outputSpec(body) };
   }
   if (!videoActions.includes(ctx.action)) return { requests: 1, image_count: ctx.action.startsWith("kling_image_") ? klingOutputs(body).length : imageEntries(body).length, ...outputSpec(body) };
-  const data = taskInfo(body);
-  const seconds = data.billing && data.billing.billable_seconds;
-  return typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? { requests: 1, billable_seconds: seconds } : { requests: 1 };
+  return videoSettlement(body);
 }
 
 export function extractUsageOnSubmit(ctx, body) {
   if (ctx.action === "image" || ctx.action === "image_edit") {
-    return extractUsageOnComplete(ctx, { status: "SUCCESS" }, body);
+    return { requests: 1, image_count: imageEntries(body).length };
   }
   return null;
 }
@@ -1003,18 +1289,34 @@ function projectedImages(ctx, task, kling = false) {
 }
 
 export function listArtifacts(task) {
-  if (["vidu_image", "vidu_ref"].includes(task.action)) return [];
+
   if (task.status !== "SUCCESS" || task.action === "review") return [];
   if (!videoActions.includes(task.action)) {
     return imageSources(task).map(item => ({ key: item.key, type: "image" }));
   }
+  if (["vidu_image", "vidu_ref"].includes(task.action)) return viduFiles(task).map(({key, type}) => ({key, type}));
   const data = taskInfo(task.data);
   const files = [{ key: "video", type: "video" }];
   if (typeof data.last_frame_url === "string" && data.last_frame_url) files.push({ key: "last-frame", type: "image" });
   return files;
 }
 
+function viduFiles(task) {
+  const files = [];
+  const creations = taskInfo(task.data).creations;
+  if (Array.isArray(creations)) creations.forEach((item, index) => {
+    if (outputURL(item?.url)) files.push({ key: "clip-" + index, type: "video", url: item.url });
+    if (outputURL(item?.cover_url)) files.push({ key: "cover-" + index, type: "image", url: item.cover_url });
+  });
+  return files;
+}
+
 export function buildContentRequest(ctx) {
+  if (["vidu_image", "vidu_ref"].includes(ctx.action)) {
+    const file = viduFiles(ctx).find(item => item.key === ctx.artifactKey);
+    if (!file) throw new Error("artifact_not_found");
+    return { url: file.url, method: "GET", credentialless: true };
+  }
   const action = ctx.artifactKey;
   if (/^(image|watermark)-[0-9]+$/.test(action)) {
     const item = imageSources(ctx).find(entry => entry.key === action);
@@ -1193,7 +1495,7 @@ function geminiImageMime(data) {
 export const protocols = {
   openai_image: {
     decodeRequest(ctx) { return decode(ctx, ctx.operation === "edit" ? "image_edit" : "image"); },
-    render(_ctx, task) { return { data: imageEntries(task.data) }; },
+    render(_ctx, task) { return { data: inlineImages(task.data) }; },
   },
   openai_video: {
     decodeRequest(ctx) { return decode(ctx, "video_openai"); },
@@ -1233,7 +1535,7 @@ export const native = {
     return { output };
   },
   geminiImageResult(_ctx, task) {
-    const images = imageEntries(task.data);
+    const images = inlineImages(task.data);
     const candidates = images.map((image, index) => {
       const mimeType = image.b64_json ? geminiImageMime(image.b64_json) : "";
       if (!mimeType) throw new Error("Generation returned an unsupported Gemini image format");
@@ -1295,11 +1597,11 @@ export const native = {
   queryVidu(ctx, task) {
     if (!task) return readQuery(ctx);
     if (["vidu_image", "vidu_ref"].includes(task.action)) {
-      const data = taskInfo(task.data);
-      const entries = Array.isArray(data.creations) ? data.creations : [];
-      const creations = entries.filter(item => item && outputURL(item.url)).map(item => ({
-        url: item.url, cover_url: outputURL(item.cover_url) || undefined,
-      }));
+      const creations = task.status !== "SUCCESS" ? [] : viduFiles(task).filter(item => item.type === "video").map(item => {
+        const url = ctx.artifacts?.[item.key]?.url;
+        if (!url) throw new Error("artifact_not_found");
+        return { url, cover_url: ctx.artifacts[item.key.replace("clip-", "cover-")]?.url };
+      });
       const state = { SUCCESS: "success", FAILURE: "failed", IN_PROGRESS: "processing" }[task.status] || "queueing";
       return { task_id: task.task_id, state, creations, err_code: task.status === "FAILURE" ? "generation_failed" : undefined };
     }

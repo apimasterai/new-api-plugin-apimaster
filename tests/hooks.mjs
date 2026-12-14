@@ -9,7 +9,7 @@ const base = { baseUrl: "https://apimaster.ai", authHeader: "Bearer test-upstrea
 const input = (value, extra = {}) => ({ ...extra, body: { kind: "json", value } });
 const drive = (intent, context = {}) => ({ ...base, ...intent, ...context });
 const generate = protocols.openai_image.decodeRequest(input({ model: "gpt-image-2", n: 2, response_format: "b64_json", prompt: "a tree" }));
-assert.deepEqual(extractUsage(generate), { requests: 1, image_count: 2, image_resolution: "unknown", image_resolution_source: "unknown" });
+assert.deepEqual(extractUsage(generate), { reference_images:0, reference_videos:0, reference_audio:0, reference_video:false, generation_mode:"text", quality:"unknown", layered:false, with_audio:false, requests: 1, image_count: 2, image_resolution: "unknown", image_resolution_source: "unknown" });
 const json = buildSubmitRequest(drive(generate, { upstreamModel: "gpt-image-2.5-flare", requestHeaders: { Authorization: "Bearer untrusted", "Idempotency-Key": "caller" } }));
 assert.equal(json.url, "https://apimaster.ai/v1/images/generations");
 assert.equal(json.body.model, "gpt-image-2.5-flare");
@@ -23,7 +23,7 @@ assert.throws(() => buildSubmitRequest(drive(generate, { requestBody: { data: {}
 assert.equal(buildContentRequest({ ...base, artifactKey: "last-frame", upstreamTaskId: "task_remote", data: { last_frame_url: "https://other.invalid" } }).url,
   "https://apimaster.ai/v1/videos/task_remote/last-frame");
 
-const image = parseSubmitResponse(drive(generate), { statusCode: 200, body: { data: [{ url: "https://media.example/image.png" }, { b64_json: "dGVzdA==" }] } });
+const image = parseSubmitResponse(drive(generate), { statusCode: 200, body: { data: [{ url: "https://media.example/image.png", b64_json: "iVBORw0KGgo=" }, { b64_json: "iVBORw0KGgo=" }] } });
 assert.equal(image.immediate.status, "SUCCESS");
 assert.equal(image.taskData.data.length, 2);
 assert.throws(() => parseSubmitResponse(drive(generate), { statusCode: 200, body: { data: [] } }), /no images/);
@@ -31,7 +31,7 @@ const edit = protocols.openai_image.decodeRequest({ operation: "edit", body: { k
   fields: { model: ["gpt-image-2"], prompt: ["edit"] }, files: [{ field: "image[]", ref: "request_file:image[]", size: 12 }] } });
 const multipart = buildSubmitRequest(drive(edit, { files: [{ field: "image[]", ref: "request_file:image[]" }] }));
 assert.equal(multipart.bodyType, "multipart");
-assert.equal(multipart.parts[2].fileRef, "request_file:image[]");
+assert.equal(multipart.parts.at(-1).fileRef, "request_file:image[]");
 
 const video = protocols.openai_video.decodeRequest(input({ model: "seedance-2.5", duration: 5, prompt: "video" }));
 for (const [status, normalized] of Object.entries({ queued: "QUEUED", processing: "IN_PROGRESS", completed: "SUCCESS", failed: "FAILURE", constructor: "UNKNOWN", something_new: "UNKNOWN" })) {
@@ -50,7 +50,7 @@ const ark = native.arkVideo(input({ model: "seedance-2.5", ratio: "16:9", conten
 assert.deepEqual(ark.requestBody.data, { aspect_ratio: "16:9", prompt: "Birds", image_with_roles: [{ url: "https://public.example/image.png", role: "first_frame" }] });
 
 const review = native.reviewAssets(input({ model: "seedance-2.5", assets: [{ url: "https://public.example/image.png" }] }));
-assert.deepEqual(extractUsage(review), { requests: 0 });
+assert.equal(extractUsage(review).requests, 0);
 assert.throws(() => native.reviewAssets(input({ model: "seedance-2.5", group_id: "group_other", assets: [{ url: "https://public.example/image.png" }] })), /new review group/);
 const reviewData = { data: { result: { usable_assets: [{ asset_id: "asset_upstream", asset_type: "Image", status: "Active" }] } } };
 const reviewed = native.queryReview({}, { task_id: "task_review", status: "SUCCESS", data: reviewData }).data.result.usable_assets[0].asset_url;
@@ -112,7 +112,7 @@ const converted = convertRequest(roma, nano);
 assert.equal(converted.path, "/v1/images/generations");
 assert.equal(converted.body.model, nano.model);
 assert.equal(converted.body.response_format, undefined);
-assert.equal(convertRequest(base, nano).nativeResponse, true);
+assert.equal(convertRequest(base, nano).stream, false);
 assert.throws(() => convertRequest(roma, {...nano, stream: true}), /non-streaming/);
 assert.equal(convertResponse(roma, {status: 429, body: '{"error":{"code":"limited","message":"slow down"}}'}).error.code, "generation_failed");
 const klingElement = id => drive(native.klingImageJob(input({contents: [{type: "element", element_id: id}]})));
@@ -154,6 +154,45 @@ const dims = extractUsage({action:"image_edit",requestBody:{data:{size:"2048x102
 assert.deepEqual([dims.image_width,dims.image_height,dims.image_resolution],[2048,1024,"2K"]);
 assert.equal(extractUsageOnComplete(job,job,job.data).image_resolution,undefined);
 assert.equal(extractUsageOnComplete(job,job,{images:[{url:privateURL,resolution:"4K"},{url:privateURL,resolution:"2K"}]}).image_resolution,"unknown");
-const instant = parseSubmitResponse(drive(generate),{statusCode:200,body:{data:[{url:privateURL}],usage:{output_image_type:"8k"}}});
+const instant = parseSubmitResponse(drive(generate),{statusCode:200,body:{data:[{url:privateURL,b64_json:"iVBORw0KGgo="}],usage:{output_image_type:"8k"}}});
 assert.equal(extractUsageOnComplete(generate,instant.immediate,instant.taskData).image_resolution,"8K");
 console.log("PASS gateway-only task images, neutral errors and image tier billing");
+
+const { convertStreamEvent } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+for (const payload of [{error:{message:failureText}}, {type:"response.failed",response:{error:failureText}}, {message:failureText}, {choices:[{finish_reason:"error",error:failureText}]}]) {
+  const data = JSON.stringify(payload);
+  for (const response of [convertResponse(base,{status:200,body:data}),convertStreamEvent(base,{data})]) {
+    assert.equal(response.error.message,"Generation failed");
+    assert.ok(!JSON.stringify(response).includes("PRIVATE"));
+  }
+}
+assert.equal(json.headers["X-Task-Privacy"],"neutral-v2");
+assert.ok(!JSON.stringify(image.taskData).includes("https://"));
+assert.throws(() => parseSubmitResponse(drive(generate),{statusCode:200,body:{data:[{url:privateURL}]}}),/Image unavailable/);
+assert.throws(() => protocols.openai_image.render({},{data:{data:[{url:privateURL}]}}),/Image unavailable/);
+const vjob = {...job,action:"vidu_ref",data:{creations:[{url:privateURL,cover_url:privateURL}]}};
+assert.deepEqual(listArtifacts(vjob).map(v=>v.key),["clip-0","cover-0"]);
+assert.throws(()=>native.queryVidu({},vjob),/artifact_not_found/);
+assert.equal(buildContentRequest({...base,...vjob,artifactKey:"clip-0"}).credentialless,true);
+assert.deepEqual(native.queryVidu({artifacts:{"clip-0":{url:"/local"},"cover-0":{url:"/cover"}}},vjob).creations,[{url:"/local",cover_url:"/cover"}]);
+const meter = {action:"video",model:"happywan",requestBody:{data:{duration:6,reference_videos:[privateURL],resolution:"720p",sound:"off"}}};
+const vf = extractUsage(meter);
+assert.deepEqual([vf.reference_video,vf.reference_videos,vf.with_audio,vf.video_resolution,vf.billable_seconds],[true,1,false,"720P",6]);
+assert.deepEqual(extractUsage({...meter,usagePurpose:"billing_ratios"}),{requests:1,requested_seconds:6});
+assert.equal(extractUsage({...meter,model:"seedance-2.0-intl"}).video_tokens,139200);
+assert.equal(extractUsageOnComplete(meter,{status:"SUCCESS"},{billing:{actual_video_tokens:321}}).video_tokens,321);
+assert.equal(extractUsageOnComplete(meter,{status:"FAILURE"},{video_meter:{billable_seconds:20}}),null);
+assert.equal(extractUsage({action:"midjourney",requestBody:{data:{}}}).generation_mode,"relax");
+assert.equal(extractUsage({action:"kling_image_long",requestBody:{data:{settings:{skill:"ecommerce"}}}}).generation_mode,"ecommerce_medium");
+console.log("PASS white-label responses, Vidu artifacts, legacy pricing, video and generation modes");
+for (const [model,data,time,tier] of [
+  ["happywan",{duration:-1},45,"1080P"],["happywan",{content:[]},5,"720P"],
+  ["MiniMax-H3",{},4,"768P"],["veo-3.1-generate-preview",{},8,"720P"],
+  ["veo-3.1-generate-preview",{metadata:{durationSeconds:6,resolution:"4k"}},6,"4K"],
+  ["seedance-2.0",{duration:-1},15,"720P"]
+]) {
+  const request = extractUsage({model,action:"video",requestBody:{data}});
+  assert.deepEqual([request.billable_seconds, request.video_resolution],[time,tier]);
+}
+assert.equal(extractUsage({...meter,requestBody:{data:{metadata:{input:{media:[{type:"reference_video",url:privateURL}]}}}}}).reference_video,true);
+assert.equal(convertResponse(base,{status:200,body:JSON.stringify({candidates:[{content:{parts:[{fileData:{fileUri:privateURL}}]}}]})}).error.message,"Generation failed");

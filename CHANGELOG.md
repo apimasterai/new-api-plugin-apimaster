@@ -1,21 +1,25 @@
 ---
 changelogVersion: 1
 plugin: "apimasterai_apimaster"
-version: "1.4.0"
+version: "2.0.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
 
-## [1.4.0]
+## [2.0.0]
 
 ### Added
 
-- Retrieve asynchronous images and Kling image outputs through gateway artifacts without falling back to upstream links.
-- Price images by resolution and distinguish requested tiers from reported tiers.
-- Disable legacy paths with the optional gateway controls and keep diagnostic messages in a private file with the optional rc.52 patch.
+- Preview public Marketplace rates and price video time, references, generation modes, audio and resolution.
+- Serve Vidu video and cover files through signed local links.
 
 ### Changed
 
-- Task failures now use neutral client messages.
+- Synchronous images return Base64 only. Submission, polling and relay failures use neutral messages.
+- Separate legacy price multipliers from dynamic usage facts.
+
+### Migration
+
+- Use stock New API. Switch to asynchronous images for links. Review pricing previews and configure task overrides separately for shared models.

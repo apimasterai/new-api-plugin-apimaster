@@ -1,5 +1,11 @@
 # SDK compatibility on New API rc.52
 
+## White-label release verification, 2026-12-14
+
+The v2.0.0 gateway fixture uses the unmodified rc.52 release and both supported service configurations. It covers discovery, ratio sync preview, synchronous inline images, edits, artifact and account isolation, HTTP and polling errors, video delivery, and settlement. At synthetic rates the test database records USD 0.02 for 1K, USD 0.08 for an upgraded 4K output and USD 0.48 for five output seconds plus two reference seconds. These are fixture values. The earlier live probes below retain their original scope.
+
+## Historical SDK audit
+
 Audit date 2026-12-09. The gateway tests install the 1.2.0 candidate on the released rc.52 binary. Each isolated gateway uses one brand's channel Base URL, a controlled TLS provider, and separate downstream accounts. Live probes marked below use authorized production channels. Results describe the tested model, credential and date. An accepted POST, a discovered model ID or an HTTP 401 does not establish a working SDK operation.
 
 | Customer request | Verified coverage and remaining work |
@@ -59,3 +65,12 @@ Each cell represents one request to the production API directly. Stream requires
 - Kling Image 4.0 accepts public preset elements. Private upstream resource handles cannot be resolved to a downstream user by this image route. The adapter rejects those handles.
 
 The RomaAPI Doubao Turbo and MiMo Flash rows reflect a same-day retest after seven missing model pricing entries were restored. All ten requests passed with usage on the same VIP key. The enabled route for both embedding models and Muse is assigned to default on both platforms. The original APIMaster and RomaAPI probes used different key groups.
+
+## Public pricing coverage on 2026-12-14
+
+New API can fetch the model list and preview the APIMaster public prices. Pricing is a separate administrator action. A private route, key discount or group multiplier can produce a different charge. Use the override feed for a model shared between relay and task channels. Do not copy the whole override map over an existing installation.
+
+- The task feed returned 42 expressions, including five shared Gemini entries. The stock rc.52 expression engine evaluated 50 combinations per expression. This checks execution and positive finite prices. It cannot verify the amount of an unobserved provider receipt.
+- Use the canonical price for Gemini preview aliases. Map gemini-3-pro-image-preview to gemini-3-pro-image and gemini-3.1-flash-image-preview to gemini-3.1-flash-image for price lookup.
+- Grok Imagine Video 1.5 and Kling v3 motion control expose a single price. Vidu Q4 Preview and PixVerse V6.0/C1 expose ratios. These routes report the same task facts, but the public feed does not supply a per-variant schedule for them. Set an operator-approved task expression before offering dynamic prices for those models.
+- The plugin cannot change New API installation settings, suppress errors created by an independent proxy, or create a missing measurement. For exact duration settlement use routes that return measured usage.

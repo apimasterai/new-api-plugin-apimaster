@@ -58,9 +58,9 @@ Submit a new review batch to `POST /v1/seedance2/private-avatar/assets`, then ch
 
 Asynchronous image results use gateway artifacts only. Configure `TaskPublicAddress` or `ServerAddress` to point to your public gateway. Missing artifacts do not fall back to upstream URLs. Keep signed gateway links private.
 
-Use the [gateway controls and retest guide](https://github.com/apimasterai/new-api-plugin-apimaster/blob/v1.4.0/gateway/README.md) to disable legacy aliases with Nginx. The optional rc.52 host patch also supports a route switch, private error diagnostics, synchronous image proxying and masking upstream submission errors before plugin hooks. The unmodified synchronous OpenAI Images bridge may still return provider URLs.
+Synchronous generation and edits return only `b64_json`, even for `url`. A URL-only response fails closed. Use asynchronous tasks for links. Vidu video and cover links use gateway artifacts too. The provider filters HTTP submission errors and the plugin handles polling, relay and stream errors. Preserve the supported origin and privacy header. See [stock gateway verification](https://github.com/apimasterai/new-api-plugin-apimaster/blob/v2.0.0/gateway/README.md) for the optional Nginx alias block.
 
-For image tasks, `image_resolution` is one of `1K`, `2K`, `4K`, `8K` or `unknown`. `image_resolution_source` is `requested`, `reported` or `unknown`. Explicit tiers take precedence over a matching long edge of 1024, 2048, 4096 or 8192 pixels. Pixel dimensions are available as `image_width` and `image_height` when supplied. New API overlays reported completion facts on the request. Missing facts retain the submitted values. The plugin does not measure image bytes. Mixed output tiers without a single reported tier use `unknown`.
+For image tasks, `image_resolution` is one of `0.5K`, `1K`, `2K`, `4K`, `8K` or `unknown`. `image_resolution_source` is `requested`, `reported` or `unknown`. Explicit tiers take precedence over a matching long edge of 1024, 2048, 4096 or 8192 pixels. Pixel dimensions are available as `image_width` and `image_height` when supplied. New API overlays reported completion facts on the request. Missing facts retain the submitted values. The plugin does not measure image bytes. Mixed output tiers without a single reported tier use `unknown`.
 
 Existing prices remain unchanged. Set a plugin-specific task expression to bill by tier. The following example uses illustrative USD prices per image and a conservative fallback. Replace all rates and choose an unknown-tier policy appropriate for your model.
 
@@ -68,8 +68,20 @@ Existing prices remain unchanged. Set a plugin-specific task expression to bill 
 
 ## Billing, retries and credentials
 
-Text billing uses the host's protocol accounting. For media prices in New API, `requests` counts work items, `image_count` counts requested or delivered images, `requested_seconds` records a positive explicit request duration, and `billable_seconds` is available only when APIMaster returns it on completion. Review submissions report zero work items. Configure the local models' prices or expressions to match your tariff. The channel credential's APIMaster wallet is billed independently.
+Text and embeddings use native accounting. Media facts include duration, resolution, reference counts, audio, generation mode and video tokens. Reservations use model defaults, including eight seconds for Veo and four for MiniMax-H3. Automatic duration reserves 15 seconds for Seedance 2.0, 45 for HappyWan and 30 otherwise. Reported facts replace estimates at settlement. Missing measurements retain estimates. Reviews count zero work items. The upstream account settles separately.
+
+## Sync public prices
+
+1. Fetch models on the channel and select the models available to that key.
+2. In native ratio sync add a custom upstream at `https://api.apimaster.ai` with endpoint `/api/public/newapi-pricing`. Preview changes before applying them. The feed uses the highest active APIMaster public rate per variant and the highest tier for unknown variants. Verify group multipliers and actual routing, especially on RomaAPI.
+3. For models shared with ordinary relay channels keep ordinary prices at model level. Merge selected [plugin overrides](https://api.apimaster.ai/api/public/newapi-pricing?scope=overrides) into `billing_setting.plugin_billing_expr`. Native sync leaves these overrides alone. The default feed omits Gemini media expressions. Task-only installations can append `?scope=tasks`. Preserve existing custom prices.
+
+HappyWan uses `output_seconds` and `input_seconds` separately. Other expressions can use `billable_seconds`, `video_resolution`, `reference_video`, `reference_images`, `with_audio`, `generation_mode` and `video_tokens`. Enable each expression only where the corresponding measurements and rates are available.
 
 Keep the gateway task ID after acceptance and continue polling it. For submission paths and models with APIMaster gateway idempotency, the plugin uses a key scoped to the New API task. Generic video models without this support (including MiniMax-H3, standard Wan, Grok Imagine Video, and Veo) are submitted without the unsupported header. After an uncertain submission, do not automatically create a replacement task; recover or contact support. Submitting a new gateway request can start separate paid work.
 
 The plugin uses fixed APIMaster HTTPS paths for credentialed requests. It keeps caller-selected callbacks, upstream addresses and credentials out of media requests. Result downloads use New API's ownership checks or signed artifact links. Use a dedicated APIMaster channel key with scoped models and spending limits.
+
+## Pricing coverage
+
+Look up both Gemini image preview aliases without the `-preview` suffix. Grok Imagine Video 1.5 and Kling v3 motion control currently publish a single price. Vidu Q4 Preview and PixVerse V6.0 and C1 publish ratios. These models expose task facts. Set verified rates in plugin overrides to charge by variant. Handle errors generated by an external proxy at that proxy.
