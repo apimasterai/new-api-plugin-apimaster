@@ -58,7 +58,7 @@ Submit a new review batch to `POST /v1/seedance2/private-avatar/assets`, then ch
 
 Asynchronous image results use gateway artifacts only. Configure `TaskPublicAddress` or `ServerAddress` to point to your public gateway. Missing artifacts do not fall back to upstream URLs. Keep signed gateway links private.
 
-Synchronous generation and edits return only `b64_json`, even for `url`. A URL-only response fails closed. Use asynchronous tasks for links. Vidu video and cover links use gateway artifacts too. The provider filters HTTP submission errors and the plugin handles polling, relay and stream errors. Preserve the supported origin and privacy header. See [stock gateway verification](https://github.com/apimasterai/new-api-plugin-apimaster/blob/v2.0.0/gateway/README.md) for the optional Nginx alias block.
+Synchronous generation and edits return only `b64_json`, even for `url`. A URL-only response fails closed. Use asynchronous tasks for links. Vidu video and cover links use gateway artifacts too. The provider filters HTTP submission errors and the plugin handles polling, relay and stream errors. Preserve the supported origin and privacy header. See [stock gateway verification](https://github.com/apimasterai/new-api-plugin-apimaster/blob/v2.1.0/gateway/README.md) for the optional Nginx alias block.
 
 For image tasks, `image_resolution` is one of `0.5K`, `1K`, `2K`, `4K`, `8K` or `unknown`. `image_resolution_source` is `requested`, `reported` or `unknown`. Explicit tiers take precedence over a matching long edge of 1024, 2048, 4096 or 8192 pixels. Pixel dimensions are available as `image_width` and `image_height` when supplied. New API overlays reported completion facts on the request. Missing facts retain the submitted values. The plugin does not measure image bytes. Mixed output tiers without a single reported tier use `unknown`.
 
@@ -68,13 +68,20 @@ Existing prices remain unchanged. Set a plugin-specific task expression to bill 
 
 ## Billing, retries and credentials
 
-Text and embeddings use native accounting. Media facts include duration, resolution, reference counts, audio, generation mode and video tokens. Reservations use model defaults, including eight seconds for Veo and four for MiniMax-H3. Automatic duration reserves 15 seconds for Seedance 2.0, 45 for HappyWan and 30 otherwise. Reported facts replace estimates at settlement. Missing measurements retain estimates. Reviews count zero work items. The upstream account settles separately.
+Text and embeddings use native accounting. Media facts include duration, resolution, reference counts, audio, generation mode and video tokens. Reservations use model defaults, including eight seconds for Veo and four for MiniMax-H3. Automatic duration reserves 15 seconds for Seedance 2.0, 45 for HappyWan and 30 otherwise. Reported facts replace estimates at settlement. Some routes retain estimates when measurements are missing. Native Vidu and PixVerse require measured tokens. Reviews count zero work items. The upstream account settles separately.
 
 ## Sync public prices
 
 1. Fetch models on the channel and select the models available to that key.
-2. In native ratio sync add a custom upstream at `https://api.apimaster.ai` with endpoint `/api/public/newapi-pricing`. Preview changes before applying them. The feed uses the highest active APIMaster public rate per variant and the highest tier for unknown variants. Verify group multipliers and actual routing, especially on RomaAPI.
-3. For models shared with ordinary relay channels keep ordinary prices at model level. Merge selected [plugin overrides](https://api.apimaster.ai/api/public/newapi-pricing?scope=overrides) into `billing_setting.plugin_billing_expr`. Native sync leaves these overrides alone. The default feed omits Gemini media expressions. Task-only installations can append `?scope=tasks`. Preserve existing custom prices.
+2. Upgrade to v2.1.0, then add `https://api.apimaster.ai` in native ratio sync with endpoint `/api/public/newapi-pricing?version=2.1&multiplier=1.2`. The multiplier defaults to 1 and accepts 1 through 100. A multiplier of 1.2 adds 20% to the highest active public rate per variant. Group multipliers apply separately. Check private discounts and routes, especially on RomaAPI. Installing the plugin leaves existing prices unchanged.
+3. Select ordinary models in native sync. For media models shared between plugins, preserve global prices and merge selected [overrides](https://api.apimaster.ai/api/public/newapi-pricing?version=2.1&scope=overrides&multiplier=1.2) into `billing_setting.plugin_billing_expr`. Preserve unrelated entries. The default preview excludes Gemini media. Append `&scope=tasks` for all task rates including two Gemini preview aliases. Append `&models=happywan,grok-imagine-video-1.5` to require coverage of those IDs. Missing rates return HTTP 422. This check leaves the full list intact.
+
+The optional helper uses Python 3 and requests. From the repository root, check coverage and usage fields, then preview selected overrides. Enter your own New API administrator token at the prompt. After reviewing the origin and differences, repeat the second command with `--apply`. The helper sends the token only to your server and uses versioned updates. Preview again after a conflict. The stock plugin runs independently of this tool.
+
+```sh
+python3 tools/sync_prices.py --multiplier 1.2
+python3 tools/sync_prices.py --server https://gateway.example --multiplier 1.2 --models grok-imagine-video-1.5,kling-v3-motion-control,vidu-video-q4-preview,pixverse-video-v6.0,pixverse-video-c1
+```
 
 HappyWan uses `output_seconds` and `input_seconds` separately. Other expressions can use `billable_seconds`, `video_resolution`, `reference_video`, `reference_images`, `with_audio`, `generation_mode` and `video_tokens`. Enable each expression only where the corresponding measurements and rates are available.
 
@@ -82,6 +89,6 @@ Keep the gateway task ID after acceptance and continue polling it. For submissio
 
 The plugin uses fixed APIMaster HTTPS paths for credentialed requests. It keeps caller-selected callbacks, upstream addresses and credentials out of media requests. Result downloads use New API's ownership checks or signed artifact links. Use a dedicated APIMaster channel key with scoped models and spending limits.
 
-## Pricing coverage
+## Video settlement
 
-Look up both Gemini image preview aliases without the `-preview` suffix. Grok Imagine Video 1.5 and Kling v3 motion control currently publish a single price. Vidu Q4 Preview and PixVerse V6.0 and C1 publish ratios. These models expose task facts. Set verified rates in plugin overrides to charge by variant. Handle errors generated by an external proxy at that proxy.
+Grok bills at least six seconds and distinguishes 720P, 1024P and 1080P. Kling motion uses std or pro and charged seconds. The output duration can differ. Without a seconds receipt the reservation remains. Vidu Q4 Preview and PixVerse V6.0/C1 settle measured tokens after reservation. Use image-to-video or reference-to-video under `/v1/wand/vidu/` and text-to-video, image-to-video, start-end-to-video or reference-to-video under `/v1/wand/pixverse/`. Poll `tasks/:task_id` under the same prefix. A missing token receipt keeps the task pending. Handle errors generated by an external proxy at that proxy.

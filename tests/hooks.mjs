@@ -196,3 +196,35 @@ for (const [model,data,time,tier] of [
 }
 assert.equal(extractUsage({...meter,requestBody:{data:{metadata:{input:{media:[{type:"reference_video",url:privateURL}]}}}}}).reference_video,true);
 assert.equal(convertResponse(base,{status:200,body:JSON.stringify({candidates:[{content:{parts:[{fileData:{fileUri:privateURL}}]}}]})}).error.message,"Generation failed");
+
+for (const model of ["pixverse-video-c1","pixverse-video-v6.0","vidu-video-q4-preview"]) {
+  const pix = model.startsWith("pixverse");
+  const ctx = {model, action:pix?"pix_text":"vidu_image", requestBody:{data:{quality:"720p",resolution:"720p",duration:4,video_tokens:1,tokenhub_usage:{total_tokens:1}}}};
+  const receipt = pix ? {Resp:{status:1,url:privateURL}} : {state:"success",creations:[{url:privateURL}]};
+  assert.ok(extractUsage(ctx).video_tokens > 10000);
+  for (const total_tokens of [undefined,0,-1,true,1.5,"1e3",2147483648]) {
+    const bad = {...receipt,tokenhub_usage:{total_tokens}};
+    assert.equal(parseTaskResult(ctx,bad,{status:200}).status,"UNKNOWN");
+    assert.throws(()=>extractUsageOnComplete(ctx,{status:"SUCCESS"},bad),/Incomplete/);
+  }
+  receipt.tokenhub_usage = {total_tokens:45678};
+  assert.equal(parseTaskResult(ctx,receipt,{status:200}).status,"SUCCESS");
+  assert.equal(extractUsageOnComplete(ctx,{status:"SUCCESS"},receipt).video_tokens,45678);
+  if (pix) {
+    const task = {...ctx,status:"SUCCESS",data:receipt,task_id:"task_local"};
+    assert.throws(()=>native.queryPix({},task),/artifact_not_found/);
+    const out = native.queryPix({artifacts:{video:{url:"/local"}}},task);
+    assert.equal(out.Resp.url,"/local");
+    assert.equal(JSON.stringify(out).includes(privateURL),false);
+  }
+}
+for (const resolution of ["720P","1024P","1080P"]) {
+  const facts = extractUsage({model:"grok-imagine-video-1.5",action:"video",requestBody:{data:{resolution,duration:4}}});
+  assert.deepEqual([facts.video_resolution,facts.billable_seconds],[resolution,6]);
+}
+for (const mode of ["std","pro"]) {
+  const ctx = {action:"video",model:"kling-v3-motion-control",requestBody:{data:{mode,character_orientation:"image",duration:12}}};
+  assert.equal(extractUsage(ctx).billable_seconds,10);
+  assert.equal(extractUsageOnComplete(ctx,{status:"SUCCESS"},{duration:12,video_meter:{billable_seconds:3}}).billable_seconds,3);
+}
+console.log("PASS receipt validation, signed playback, Grok tiers and motion settlement");

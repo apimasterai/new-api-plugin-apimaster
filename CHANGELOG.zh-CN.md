@@ -1,23 +1,23 @@
 ---
 changelogVersion: 1
 plugin: "apimasterai_apimaster"
-version: "2.0.0"
+version: "2.1.0"
 locale: "zh-CN"
 ---
 # Changelog
 
-## [2.0.0]
+## [2.1.0]
 
 ### Added
 
-- 新增公开市场价格预览、视频时长与参考素材分项、生成模式、音频和分辨率计费。
-- Vidu 视频与封面使用本地签名链接。
+- Grok 按分辨率和秒数计价，Kling 动作控制按模式和计费秒数计价。Vidu Q4 Preview、PixVerse V6.0 和 C1 按回执 Token 结算。
+- 新增 PixVerse 与 Vidu 原生路径、价格覆盖检查、统一加价和可选的专属价格同步工具。
 
 ### Changed
 
-- 同步图片仅返回 Base64。任务提交、轮询与转发错误采用中性提示。
-- 分离旧式计费倍率和动态用量字段。
+- PixVerse 只返回网关视频链接。原生 Token 任务缺少有效用量时继续查询。
+- 两个 Gemini 图片预览别名可直接查价。
 
 ### Migration
 
-- 使用原版 New API。需要图片链接时改用异步接口。核对价格预览，共用模型的任务价格单独配置。
+- 先升级插件，再预览 version=2.1 价格。站长确认后应用所选模型。旧接口和现有站点定价保持原样。

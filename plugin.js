@@ -9,7 +9,7 @@ export const meta = {
     "en": "Chat, image and video generation through APIMaster",
     "zh-CN": "通过 APIMaster 接入聊天、图片和视频生成"
   },
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": {
     "name": "APIMaster",
     "url": "https://github.com/apimasterai"
@@ -449,6 +449,60 @@ export const meta = {
       "path": "/v1/kling/kling-image-4.0/tasks/:task_id",
       "type": "query",
       "render": "queryKlingImage"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/wand/pixverse/text-to-video",
+      "type": "submit",
+      "decode": "pix_text",
+      "render": "submitPix"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/wand/pixverse/image-to-video",
+      "type": "submit",
+      "decode": "pix_image",
+      "render": "submitPix"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/wand/pixverse/start-end-to-video",
+      "type": "submit",
+      "decode": "pix_frames",
+      "render": "submitPix"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/wand/pixverse/reference-to-video",
+      "type": "submit",
+      "decode": "pix_ref",
+      "render": "submitPix"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/wand/pixverse/tasks/:task_id",
+      "type": "query",
+      "render": "queryPix"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/wand/vidu/image-to-video",
+      "type": "submit",
+      "decode": "viduImage",
+      "render": "submitVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/wand/vidu/reference-to-video",
+      "type": "submit",
+      "decode": "viduReference",
+      "render": "submitVidu"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/wand/vidu/tasks/:task_id",
+      "type": "query",
+      "render": "queryVidu"
     }
   ],
   "usageSchema": {
@@ -557,7 +611,10 @@ export const meta = {
         "relax",
         "edit",
         "extend",
-        "webpage", "ecommerce_short", "ecommerce_medium", "ecommerce_long",
+        "webpage",
+        "ecommerce_short",
+        "ecommerce_medium",
+        "ecommerce_long",
         "omni"
       ]
     },
@@ -568,6 +625,7 @@ export const meta = {
         "480P",
         "540P",
         "720P",
+        "1024P",
         "768P",
         "1080P",
         "2K",
@@ -679,6 +737,11 @@ export function convertStreamEvent(ctx, input) {
 }
 
 const paths = {
+  pix_text: "/v1/wand/pixverse/text-to-video",
+  pix_image: "/v1/wand/pixverse/image-to-video",
+  pix_frames: "/v1/wand/pixverse/start-end-to-video",
+  pix_ref: "/v1/wand/pixverse/reference-to-video",
+
   image: "/v1/images/generations",
   image_edit: "/v1/images/edits",
   image_async: "/v1/images/generations/async",
@@ -695,7 +758,8 @@ const paths = {
   kling_image: "/kling/v1/videos/image2video",
   review: "/v1/seedance2/private-avatar/assets",
 };
-const videoActions = ["video", "video_compat", "video_openai", "kling_text", "kling_image", "vidu_image", "vidu_ref"];
+const pixActions = ["pix_text", "pix_image", "pix_frames", "pix_ref"];
+const videoActions = [...pixActions, "video", "video_compat", "video_openai", "kling_text", "kling_image", "vidu_image", "vidu_ref"];
 const blockedFields = ["__proto__", "prototype", "constructor", "__fileref", "callback_url", "webhook_url", "notify_url", "webhook", "callback", "base_url", "upstream_url", "api_key", "authorization", "headers", "channel_id"];
 const privateAsset = /^asset:\/\/(task_[A-Za-z0-9_-]+)\/([0-9]{1,2})$/;
 const mediaFields = /^(url|image_url|video_url|audio_url|image_urls|video_urls|audio_urls|input_reference|first_frame_url|last_frame_url|first_frame_image|last_frame_image)$/i;
@@ -850,6 +914,20 @@ function decode(ctx, action) {
   }
   const model = identifier(ctx.model || data.model);
   delete data.model;
+  if (genericVideoActions.has(action) && isPix(model)) {
+    if (files.length) throw new Error("Use JSON for this video model");
+    action = data.image_references ? "pix_ref" : data.first_frame_img || data.last_frame_img ? "pix_frames" :
+      data.img_id || data.img_ids ? "pix_image" : "pix_text";
+  }
+  if (pixActions.includes(action)) {
+    if (!isPix(model)) throw new Error("Unsupported video model");
+    for (const field of ["img_id","first_frame_img","last_frame_img"]) {
+      if (typeof data[field] === "string" && data[field].includes("://")) validateMedia(data[field]);
+    }
+    for (const ref of data.image_references || []) {
+      if (typeof ref?.img_id === "string" && ref.img_id.includes("://")) validateMedia(ref.img_id);
+    }
+  }
   if (action === "video_compat" && data.content !== undefined && !Array.isArray(data.content)) {
     throw new Error("Video content must be an array");
   }
@@ -1008,6 +1086,10 @@ export function parseSubmitResponse(ctx, response) {
   const body = response.body || {};
   const data = taskInfo(body);
   if (body.error || data.error) throw new Error(safeReason(body.error ? body : data));
+  if (pixActions.includes(ctx.action)) {
+    if (Number(body.ErrCode || 0) !== 0) throw new Error("Generation failed");
+    return { taskId: identifier(body.Resp?.video_id || body.task_id || data.task_id), taskData: {status:"SUBMITTED"} };
+  }
   if (ctx.action === "midjourney") {
     return { taskId: identifier(body.id || data.task_id || data.id), taskData: { status: normalizeStatus(body.status || data.status) } };
   }
@@ -1026,7 +1108,8 @@ export function parseSubmitResponse(ctx, response) {
 export function buildQueryRequest(ctx) {
   const id = identifier(ctx.taskId);
   const model = identifier(ctx.upstreamModel || ctx.model);
-  const path = ctx.action.startsWith("kling_image_") ? "/v1/kling/kling-image-4.0/tasks/" + id :
+  const path = pixActions.includes(ctx.action) ? "/v1/wand/pixverse/tasks/" + id :
+    ctx.action.startsWith("kling_image_") ? "/v1/kling/kling-image-4.0/tasks/" + id :
     ["vidu_image", "vidu_ref"].includes(ctx.action) ? "/v1/wand/vidu/tasks/" + id :
     videoActions.includes(ctx.action) ? "/v1/videos/" + id :
     "/v1/tasks/" + id + (["review", "midjourney"].includes(ctx.action) ? "" : "?model=" + encodeURIComponent(model));
@@ -1036,9 +1119,17 @@ export function buildQueryRequest(ctx) {
 export function parseTaskResult(ctx, body, response) {
   if (!checkHTTP(response)) return { status: "UNKNOWN" };
   const data = ctx.action === "midjourney" && body && body.status ? body : taskInfo(body);
-  const status = normalizeStatus(data.status || data.state);
+  const pix = pixActions.includes(ctx.action);
+  if (pix && Number(body.ErrCode || 0) !== 0) return { status: "UNKNOWN" };
+  const status = pix ? ({1:"SUCCESS",5:"IN_PROGRESS",6:"FAILURE",7:"FAILURE",8:"FAILURE"})[Number(body.Resp?.status)] || "UNKNOWN" :
+    normalizeStatus(data.status || data.state);
   if (status === "FAILURE") return { status, reason: safeReason(data) };
   if (status === "SUCCESS") {
+    if ((ctx.upstreamModel || ctx.model) === "vidu-video-q4-preview" && !billingTokens(body)) return { status: "UNKNOWN" };
+    if (pix || ["vidu_image","vidu_ref"].includes(ctx.action)) {
+      const delivery = pix ? body.Resp?.url : data.creations?.[0]?.url;
+      if (!billingTokens(body) || !outputURL(delivery)) return { status: "UNKNOWN" };
+    }
     if (ctx.action !== "review" && !videoActions.includes(ctx.action) && !(ctx.action.startsWith("kling_image_") ? klingOutputs(body) : imageEntries(body)).length) return { status: "FAILURE", reason: "Generation returned no images" };
     return { status, progress: "100%" };
   }
@@ -1145,7 +1236,7 @@ function videoTier(value) {
   if (dims) text = Math.min(Number(dims[1]), Number(dims[2])) + "P";
   if (text === "2160P") text = "4K";
   if (text === "1440P") text = "2K";
-  return ["360P","480P","540P","720P","768P","1080P","2K","4K"].includes(text) ? text : undefined;
+  return ["360P","480P","540P","720P","768P","1024P","1080P","2K","4K"].includes(text) ? text : undefined;
 }
 
 function measured(value) {
@@ -1154,10 +1245,47 @@ function measured(value) {
   return Number.isFinite(n) && n >= 0 && n <= 3600 ? n : undefined;
 }
 
-function videoSettlement(body) {
+function isPix(name) {
+  return name === "pixverse-video-v6.0" || name === "pixverse-video-c1";
+}
+
+function billingTokens(body) {
+  const tokens = body?.tokenhub_usage?.total_tokens;
+  if (typeof tokens !== "number" && !(typeof tokens === "string" && /^[0-9]+$/.test(tokens))) return undefined;
+  const n = Number(tokens);
+  return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : undefined;
+}
+
+// Mirror the provider reservation bounds. Only a terminal receipt can
+// replace the estimate. Never take token counts from caller metadata.
+function reserveVideoTokens(model, data) {
+  const duration = Number(data.duration);
+  if (model === "vidu-video-q4-preview") {
+    const rate = {"540P":28125,"720P":59375,"1080P":75000,"2K":118750,"4K":243750}[videoTier(data.resolution)] || 243750;
+    return Math.ceil(rate * (duration > 0 && duration <= 16 ? duration : 16) * 1.25);
+  }
+  const rates = model === "pixverse-video-c1" ?
+    {"360P":16666.67,"540P":22222.22,"720P":27777.78,"1080P":61111.12} :
+    {"360P":13888.89,"540P":19444.44,"720P":27777.78,"1080P":58333.34};
+  const rate = rates[videoTier(data.quality)] || 66666.67;
+  const audio = data.generate_audio_switch === false ? 0 : 5555.56;
+  return Math.ceil((rate + audio) * (duration > 0 && duration <= 15 ? duration : 15) * 1.25);
+}
+
+function videoSettlement(ctx, body) {
   const data = taskInfo(body);
+  const name = ctx.upstreamModel || ctx.model;
+  if (name === "vidu-video-q4-preview" || pixActions.includes(ctx.action) || ["vidu_image","vidu_ref"].includes(ctx.action)) {
+    const tokens = billingTokens(body);
+    if (!tokens) throw new Error("Incomplete billing receipt");
+    return { requests: 1, video_tokens: tokens };
+  }
   const bill = data.billing || body.billing || {};
   const meter = data.video_meter || body.video_meter || {};
+  if (name === "kling-v3-motion-control" || name === "grok-imagine-video-1.5") {
+    const charged = measured(meter.billable_seconds ?? bill.billable_seconds);
+    return charged > 0 ? {requests:1, billable_seconds:charged} : {requests:1};
+  }
   const facts = { requests: 1 };
   const resolution = videoTier(bill.resolution || bill.tariff_variant || data.resolution || data.size || data.metadata?.resolution);
   if (resolution) facts.video_resolution = resolution;
@@ -1214,6 +1342,29 @@ function requestFacts(ctx) {
     }
     resolution = resolution || "unknown";
     const result = { ...facts, input_seconds: 0, output_seconds: 0, requests: 1, requested_seconds: seconds, billable_seconds: seconds, video_resolution: resolution };
+    if (isPix(model) || model === "vidu-video-q4-preview") {
+      result.video_tokens = reserveVideoTokens(model, data);
+      if (isPix(model)) {
+        result.video_resolution = videoTier(data.quality) || "unknown";
+        result.with_audio = data.generate_audio_switch === true;
+        result.reference_images = data.image_references?.length || data.img_ids?.length ||
+          [data.img_id,data.first_frame_img,data.last_frame_img].filter(Boolean).length;
+        result.generation_mode = ({pix_text:"text",pix_image:"image",pix_frames:"frames",pix_ref:"reference"})[ctx.action] || "text";
+      } else {
+        result.video_resolution = videoTier(data.resolution) || "720P";
+        result.with_audio = data.audio ?? (ctx.action !== "vidu_ref");
+      }
+    }
+    if (model === "grok-imagine-video-1.5") {
+      result.billable_seconds = Math.max(6,seconds);
+      result.video_resolution = videoTier(data.resolution || data.size) || "720P";
+    }
+    if (model === "kling-v3-motion-control") {
+      if (!["std","pro"].includes(data.mode) || !["image","video"].includes(data.character_orientation)) throw new Error("Invalid motion parameters");
+      result.generation_mode = data.mode;
+      const limit = data.character_orientation === "video" ? 30 : 10;
+      result.billable_seconds = raw == null ? limit : Math.max(3,Math.min(seconds,limit));
+    }
     if (/^seedance-.*-intl$/i.test(ctx.upstreamModel || ctx.model)) {
       const pixels = ({"480P":450000,"720P":983040,"1080P":2200000,"4K":9000000})[resolution] || 9000000;
       result.video_tokens = Math.ceil(pixels * (24 * seconds + 1) / 1024);
@@ -1247,7 +1398,7 @@ export function extractUsageOnComplete(ctx, result, body) {
     return { requests: count, image_count: imageEntries(body).length, ...outputSpec(body) };
   }
   if (!videoActions.includes(ctx.action)) return { requests: 1, image_count: ctx.action.startsWith("kling_image_") ? klingOutputs(body).length : imageEntries(body).length, ...outputSpec(body) };
-  return videoSettlement(body);
+  return videoSettlement(ctx, body);
 }
 
 export function extractUsageOnSubmit(ctx, body) {
@@ -1312,6 +1463,11 @@ function viduFiles(task) {
 }
 
 export function buildContentRequest(ctx) {
+  if (pixActions.includes(ctx.action)) {
+    const url = outputURL(ctx.data?.Resp?.url);
+    if (ctx.artifactKey !== "video" || !url) throw new Error("artifact_not_found");
+    return { url, method:"GET", credentialless:true };
+  }
   if (["vidu_image", "vidu_ref"].includes(ctx.action)) {
     const file = viduFiles(ctx).find(item => item.key === ctx.artifactKey);
     if (!file) throw new Error("artifact_not_found");
@@ -1504,6 +1660,18 @@ export const protocols = {
 };
 
 export const native = {
+  pix_text(ctx) { return decode(ctx, "pix_text"); },
+  pix_image(ctx) { return decode(ctx, "pix_image"); },
+  pix_frames(ctx) { return decode(ctx, "pix_frames"); },
+  pix_ref(ctx) { return decode(ctx, "pix_ref"); },
+  submitPix(_ctx, task) { return { ErrCode: 0, Resp: { video_id: task.task_id } }; },
+  queryPix(ctx, task) {
+    if (!task) return readQuery(ctx);
+    const status = {SUCCESS:1,FAILURE:6,IN_PROGRESS:5}[task.status] || 5;
+    const url = task.status === "SUCCESS" ? ctx.artifacts?.video?.url : undefined;
+    if (status === 1 && !url) throw new Error("artifact_not_found");
+    return {ErrCode:0, Resp:{video_id:task.task_id,status,url}};
+  },
   error(_ctx, error) {
     const message = error.httpStatus === 404 ? "Task not found" :
       error.httpStatus === 429 ? "Too many requests" : safeReason(error);

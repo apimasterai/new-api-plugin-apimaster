@@ -1,25 +1,25 @@
 ---
 changelogVersion: 1
 plugin: "apimasterai_apimaster"
-version: "2.0.0"
+version: "2.1.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
 
-## [2.0.0]
+## [2.1.0]
 
 ### Added
 
-- Preview public Marketplace rates and price video time, references, generation modes, audio and resolution.
-- Serve Vidu video and cover files through signed local links.
+- Price Grok by resolution and seconds, Kling motion by mode and charged seconds, and Vidu Q4 Preview and both PixVerse models by measured tokens.
+- Add native PixVerse and Vidu paths, price coverage checks, markup and an optional tool for plugin-specific pricing.
 
 ### Changed
 
-- Synchronous images return Base64 only. Submission, polling and relay failures use neutral messages.
-- Separate legacy price multipliers from dynamic usage facts.
+- Serve PixVerse video through the gateway. Wait for usage on native token tasks before accepting successful delivery.
+- Resolve two Gemini image preview aliases in the task price feed.
 
 ### Migration
 
-- Use stock New API. Switch to asynchronous images for links. Review pricing previews and configure task overrides separately for shared models.
+- Upgrade the plugin before previewing version=2.1 prices. Select and apply rates as an administrator. The legacy endpoint and existing site prices remain unchanged.

@@ -2,7 +2,7 @@
 
 ## White-label release verification, 2026-12-14
 
-The v2.0.0 gateway fixture uses the unmodified rc.52 release and both supported service configurations. It covers discovery, ratio sync preview, synchronous inline images, edits, artifact and account isolation, HTTP and polling errors, video delivery, and settlement. At synthetic rates the test database records USD 0.02 for 1K, USD 0.08 for an upgraded 4K output and USD 0.48 for five output seconds plus two reference seconds. These are fixture values. The earlier live probes below retain their original scope.
+The v2.1.0 gateway fixture uses the unmodified rc.52 release and both supported service configurations. It covers discovery, ratio sync preview, synchronous inline images, edits, artifact and account isolation, HTTP and polling errors, video delivery, and settlement. At synthetic rates the test database records USD 0.02 for 1K, USD 0.08 for an upgraded 4K output and USD 0.48 for five output seconds plus two reference seconds. These are fixture values. The earlier live probes below retain their original scope.
 
 ## Historical SDK audit
 
@@ -70,7 +70,9 @@ The RomaAPI Doubao Turbo and MiMo Flash rows reflect a same-day retest after sev
 
 New API can fetch the model list and preview the APIMaster public prices. Pricing is a separate administrator action. A private route, key discount or group multiplier can produce a different charge. Use the override feed for a model shared between relay and task channels. Do not copy the whole override map over an existing installation.
 
-- The task feed returned 42 expressions, including five shared Gemini entries. The stock rc.52 expression engine evaluated 50 combinations per expression. This checks execution and positive finite prices. It cannot verify the amount of an unobserved provider receipt.
-- Use the canonical price for Gemini preview aliases. Map gemini-3-pro-image-preview to gemini-3-pro-image and gemini-3.1-flash-image-preview to gemini-3.1-flash-image for price lookup.
-- Grok Imagine Video 1.5 and Kling v3 motion control expose a single price. Vidu Q4 Preview and PixVerse V6.0/C1 expose ratios. These routes report the same task facts, but the public feed does not supply a per-variant schedule for them. Set an operator-approved task expression before offering dynamic prices for those models.
+- The versioned task feed resolves both Gemini preview aliases. Check all declared models with tools/sync_prices.py before applying any prices.
+- On December 14 the stock engine evaluated 49 published task expressions across 8,820 combinations with positive finite results. A disposable gateway imported all 42 media overrides declared by the plugin and preserved global model prices. The remaining four declared models use native accounting.
+- In the 30 days ending December 14, 2026, 36 Grok, two Kling motion, six PixVerse C1 and one PixVerse V6.0 successful APIMaster tasks matched their frozen billing rules. No successful Vidu Q4 Preview sample was available. These counts describe the provider audit only.
+- Stock gateway fixtures use controlled receipts for all five models. They check reserved and billed usage at a 1.2 multiplier, both Kling modes, signed PixVerse playback and plugin-specific writes through the stock pricing API. They do not measure live RomaAPI prices or verify the vendor SDKs.
+- Use native Vidu image and reference paths for Q4 Preview. Generic text and frame aliases have no verified live receipt. Grok and Kling keep the reservation if the channel omits charged seconds.
 - The plugin cannot change New API installation settings, suppress errors created by an independent proxy, or create a missing measurement. For exact duration settlement use routes that return measured usage.

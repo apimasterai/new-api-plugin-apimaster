@@ -21,7 +21,7 @@ PLUGIN = "apimasterai_apimaster"
 MODELS = ["gpt-6.2-sol", "gpt-image-2", "seedance-2.5", "kling-v4", "claude-opus-5-5",
           "gemini-3.1-pro-preview", "gemini-3.1-flash-image-preview", "MiniMax-H3", "grok-imagine-video-1.5", "vidu-video-q4-preview", "wan3.0-video"]
 calls = []
-MODELS += ["happywan", "gemini-nano-banana-3", "seedance-2.5-flash", "kling-image-4.0", "bge-m3"]
+MODELS += ["kling-v3-motion-control","pixverse-video-c1","pixverse-video-v6.0","happywan", "gemini-nano-banana-3", "seedance-2.5-flash", "kling-image-4.0", "bge-m3"]
 ORIGIN = os.environ.get("TEST_ORIGIN", "https://apimaster.ai")
 ids = itertools.count()
 tasks = {}
@@ -35,12 +35,20 @@ class Upstream(BaseHTTPRequestHandler):
     def serve(self):
         path = urlsplit(self.path).path
         if path == "/api/public/newapi-pricing":
+            assert urlsplit(self.path).query == "version=2.1&multiplier=1.2"
             assert not self.headers.get("Authorization")
             expr = json.loads((Path(os.environ["PLUGIN_ROOT"]) / "tests/market.json").read_text())["happywan"]
             self.send_response(200)
             self.send_header("Content-Type","application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"success":True,"data":{"model_ratio":{"bge-m3":0.012},"billing_mode":{"happywan":"tiered_expr"},"billing_expr":{"happywan":expr}}}).encode())
+            return
+        if path == "/results/clip.mp4":
+            assert not self.headers.get("Authorization")
+            self.send_response(200)
+            self.send_header("Content-Type","video/mp4")
+            self.end_headers()
+            self.wfile.write(b"white label video")
             return
         if path == "/results/image.png":
             assert not self.headers.get("Authorization")
@@ -122,8 +130,11 @@ class Upstream(BaseHTTPRequestHandler):
                 upstream_id = "asset_" + upstream_id
                 tasks[upstream_id] = {"data": {"id": upstream_id, "status": "completed", "result": {"usable_assets": [{"asset_id": "asset_private_upstream", "asset_type": "Image", "status": "Active"}]}}}
                 result = {"code": 200, "data": {"id": upstream_id, "status": "processing"}}
+            elif path.startswith("/v1/wand/pixverse/"):
+                tasks[upstream_id] = {"ErrCode":0,"Resp":{"video_id":upstream_id,"status":1,"url":ORIGIN+"/results/clip.mp4?signature=PRIVATE"},"tokenhub_usage":{"total_tokens":75000 if body["model"].endswith("6.0") else 125000}}
+                result = {"ErrCode":0,"Resp":{"video_id":upstream_id}}
             elif path.startswith("/v1/wand/vidu/"):
-                tasks[upstream_id] = {"task_id":upstream_id,"state":"success","creations":[{"url":"https://media.example/video.mp4"}]}
+                tasks[upstream_id] = {"task_id":upstream_id,"state":"success","tokenhub_usage":{"total_tokens":100000},"creations":[{"url":"https://media.example/video.mp4"}]}
                 result = {"task_id":upstream_id,"state":"created"}
             elif path.startswith("/v1/kling/kling-image-4.0/"):
                 tasks[upstream_id] = {"task_id":upstream_id,"status":"completed","outputs":[{"type":"image","url":"https://media.example/result.png"}]}
@@ -138,6 +149,10 @@ class Upstream(BaseHTTPRequestHandler):
                 result = {"code": 200, "data": [{"task_id": upstream_id, "status": "submitted"}]}
             else:
                 tasks[upstream_id] = {"id": upstream_id, "status": "completed", "billing": {"billable_seconds": 5}}
+                if body.get("model") in ["kling-v3-motion-control","grok-imagine-video-1.5"]:
+                    tasks[upstream_id].update(duration=12,video_meter={"billable_seconds":3 if body["model"].startswith("kling") else 6})
+                if body.get("model") == "vidu-video-q4-preview":
+                    tasks[upstream_id].update(tokenhub_usage={"total_tokens":100000})
                 if body.get("model") == "happywan":
                     tasks[upstream_id].update(billing={"resolution":"720P"},video_meter={"billable_seconds":7,"input_video_seconds":2,"output_video_seconds":5})
                 result = {"code": 200, "data": [{"task_id": upstream_id, "status": "submitted"}]}
@@ -218,20 +233,45 @@ with open("runtime.log", "wb") as log:
         source = (Path(os.environ["PLUGIN_ROOT"]) / "plugin.js").read_text()
         installed = manage(admin, "POST", "/api/plugin/task", json={"source": source, "sourceSha256": hashlib.sha256(source.encode()).hexdigest()})
         assert installed["meta"]["key"] == PLUGIN
+        snapshot = Path("task-prices.json")
+        if snapshot.exists():
+            MODELS = installed["meta"]["models"]
         for key in ("ModelRatio", "ModelPrice"):
             manage(admin, "PUT", "/api/option/", json={"key": key, "value": json.dumps({model: 1 for model in MODELS})})
         manage(admin, "PUT", "/api/option/", json={"key": "TaskPublicAddress", "value": "https://gateway.example"})
         expressions = json.loads((Path(os.environ["PLUGIN_ROOT"]) / "tests/market.json").read_text())
-        preview = admin.post(ROOT+"/api/ratio_sync/fetch",json={"upstreams":[{"name":"Market","base_url":"https://api.apimaster.ai","endpoint":"/api/public/newapi-pricing"}]},timeout=15)
+        preview = admin.post(ROOT+"/api/ratio_sync/fetch",json={"upstreams":[{"name":"Market","base_url":"https://api.apimaster.ai","endpoint":"/api/public/newapi-pricing?version=2.1&multiplier=1.2"}]},timeout=15)
         assert "happywan" in preview.text and "billable_seconds" in preview.text and "0.012" in preview.text, preview.text[:350]
         print("PASS native pricing preview",flush=True)
-        image_expr = expressions.pop("gemini-nano-banana-3")
-        manage(admin,"PUT","/api/option/",json={"key":"billing_setting.plugin_billing_expr","value":json.dumps({PLUGIN+"::gemini-nano-banana-3":image_expr})})
+        overrides = {model:expressions.pop(model) for model in list(expressions) if model!="happywan"}
+
         for key, values in [("billing_expr", expressions), ("billing_mode", {model: "tiered_expr" for model in expressions})]:
             manage(admin,"PUT","/api/option/",json={"key":"billing_setting."+key,"value":json.dumps(values)})
         channel = {"type": 61, "name": "APIMaster test", "status": 1, "group": "default", "models": ",".join(MODELS),
                    "key": KEY, "base_url": ORIGIN, "setting": json.dumps({"task_plugin_key": PLUGIN})}
         manage(admin, "POST", "/api/channel/", json={"mode": "single", "channel": channel})
+        import sys
+        sys.dont_write_bytecode = True
+        sys.path.insert(0,str(Path(os.environ["PLUGIN_ROOT"])/"tools"))
+        from sync_prices import sync, audit, REQUIRED
+        if snapshot.exists():
+            prices = json.loads(snapshot.read_text())
+            audit(prices, installed["meta"])
+            selected = {n: prices["billing_expr"][n] for n in REQUIRED}
+            assert sync(admin, ROOT, selected, True) == len(selected)
+            assert sync(admin, ROOT, selected) == 0
+            rows = manage(admin, "GET", "/api/option/model_pricing", params=[("model", n) for n in MODELS])["entries"]
+            assert set(MODELS) <= {r["model_name"] for r in rows}
+            for row in rows:
+                if row["model_name"] in MODELS:
+                    assert row["configured"]["ModelPrice"] == 1
+                if row["model_name"] == "happywan":
+                    assert row["configured"]["billing_setting.billing_expr"] == expressions["happywan"]
+            print("PASS snapshot, plugin overrides and preserved model pricing", len(selected), flush=True)
+            raise SystemExit(0)
+        assert sync(admin, ROOT, overrides) == len(overrides)
+        assert sync(admin, ROOT, overrides, True) == len(overrides)
+        assert sync(admin, ROOT, overrides) == 0
         channel_id = manage(admin, "GET", "/api/channel/")["items"][0]["id"]
         assert set(manage(admin, "GET", f"/api/channel/fetch_models/{channel_id}")) == set(MODELS)
         owner = token_for(admin)
@@ -272,6 +312,18 @@ with open("runtime.log", "wb") as log:
             return call(owner, "POST", "/v1/images/generations/async", json={
                 "prompt": prompt, "resolution": resolution, "model": "gemini-nano-banana-3"}).json()
         reference = call(owner,"POST","/v1/videos",json={"model":"happywan","duration":5,"resolution":"480P","prompt":"test","reference_videos":["https://media.example/ref.mp4"]}).json()["id"]
+        charges21 = {}
+        for model,expected in [("pixverse-video-v6.0",79200),("pixverse-video-c1",132000)]:
+            pix = call(owner,"POST","/v1/wand/pixverse/text-to-video",json={"model":model,"prompt":"wind","quality":"720p","duration":5}).json()
+            charges21[pix["Resp"]["video_id"]] = expected
+        native_vidu = call(owner,"POST","/v1/wand/vidu/image-to-video",json={"model":"vidu-video-q4-preview","images":["https://media.example/in.png"],"duration":4,"resolution":"720p"}).json()
+        charges21[native_vidu["task_id"]] = 105600
+        for model,options,expected in [
+            ("kling-v3-motion-control",{"mode":"pro","character_orientation":"video","image_url":"https://media.example/i.jpg","video_url":"https://media.example/v.mp4","duration":9},246816),
+            ("kling-v3-motion-control",{"mode":"std","character_orientation":"image","image_url":"https://media.example/i.jpg","video_url":"https://media.example/v.mp4","duration":5},185184),
+            ("grok-imagine-video-1.5",{"duration":4,"resolution":"720p"},432000)]:
+            created=call(owner,"POST","/v1/videos",json={"model":model,"prompt":"wind",**options}).json()
+            charges21[created["id"]]=expected
         submitted = async_job("paper kite", "1K")
         upgraded = async_job("upgrade", "2K")["data"][0]["task_id"]
         failure = async_job("failure", "1K")["data"][0]["task_id"]
@@ -294,6 +346,14 @@ with open("runtime.log", "wb") as log:
         with sqlite3.connect("runtime.db") as db:
             charges = [db.execute("select quota from tasks where task_id=?", (tid,)).fetchone()[0] for tid in (task, upgraded)]
             video_charge = db.execute("select quota from tasks where task_id=?", (reference,)).fetchone()[0]
+            for tid,expected in charges21.items():
+                actual = db.execute("select quota,status from tasks where task_id=?", (tid,)).fetchone()
+                assert actual == (expected,"SUCCESS"), (tid,actual,expected)
+        result21 = call(owner,"GET","/v1/wand/pixverse/tasks/"+next(iter(charges21))).json()
+        signed = urlsplit(result21["Resp"]["url"])
+        assert signed.hostname=="gateway.example" and "PRIVATE" not in json.dumps(result21)
+        assert requests.get(ROOT+signed.path+"?"+signed.query,timeout=8).content==b"white label video"
+        print("PASS five models, two Kling modes, measured tokens, 1.2 markup and signed PixVerse playback",flush=True)
         assert video_charge == 240000, video_charge
         assert charges == [10000, 40000], charges
         print("PASS HappyWan 5s output + 2s input at separate rates, signed gateway image, neutral failure, 1K and 2K-to-4K settlement", flush=True)
