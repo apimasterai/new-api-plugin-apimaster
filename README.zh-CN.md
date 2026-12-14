@@ -19,9 +19,19 @@ Nano Banana 3 支持从 Gemini 官方路径生成图片。Ark 和 Vidu 的部分
       -H 'Authorization: Bearer sk-...' -H 'Content-Type: application/json' \
       -d '{"model":"gpt-image-2","prompt":"白色背景上的蓝色纸风筝","size":"1024x1024","n":1}'
 
+## 查询任务
+
+使用自己的 New API 网关和下游密钥。异步图片提交后，从 `data[0].task_id` 取出任务 ID，替换下列路径中的 `TASK_ID`。
+
+- 通用状态查询使用 `GET /v1/tasks/TASK_ID`。成功时顶层 `status` 为 `SUCCESS`。
+- 获取图片结果使用 `GET /v1/images/tasks/TASK_ID`。当 `data.status` 为 `completed` 时，从 `data.result.images` 读取图片。
+- OpenAI 视频使用 `GET /v1/videos/TASK_ID` 查询，使用 `GET /v1/videos/TASK_ID/content` 下载。
+
+旧版 `/apimaster/...` 路径继续可用。依赖原图片结果格式的客户端可以直接切换到 `/v1/images/tasks/TASK_ID`。通用状态查询的响应格式不同。厂商 SDK 的路径见[英文接口表](README.md)。
+
 ## Seedance 素材审核与复用
 
-提交 `POST /v1/seedance2/private-avatar/assets`，再查询 `GET /apimaster/assets/reviews/TASK_ID`。审核通过后，复制返回的素材引用到视频请求。New API 会确认素材审核任务和视频请求属于同一个下游用户，并使用审核时的渠道。上游素材库浏览和本人验证仍由 APIMaster 账号管理。
+提交 `POST /v1/seedance2/private-avatar/assets`，再查询 `GET /v1/seedance2/private-avatar/assets/TASK_ID`。审核通过后，复制返回的素材引用到视频请求。New API 会确认素材审核任务和视频请求属于同一个下游用户，并使用审核时的渠道。上游素材库浏览和本人验证仍由 APIMaster 账号管理。
 
 ## 计费和安全
 

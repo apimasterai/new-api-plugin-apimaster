@@ -20,19 +20,29 @@ Create a Task Plugin channel, choose APIMaster, and save it with an [APIMaster A
 | Anthropic Messages | `/v1/messages` |
 | Google Gemini text | `/v1beta/models/MODEL:generateContent` |
 | OpenAI image | `/v1/images/generations`, `/v1/images/edits` |
-| APIMaster async image and Midjourney | `/v1/images/generations/async`, `/v1/images/edits/async`, `/v1/midjourney/generations`. Query `GET /apimaster/tasks/TASK_ID`. |
-| Gemini native image | `/v1beta/models/MODEL:generateContent` or `/apimaster/gemini/v1beta/models/MODEL:generateContent` |
+| APIMaster async image and Midjourney | `/v1/images/generations/async`, `/v1/images/edits/async`, `/v1/midjourney/generations`. Query `GET /v1/images/tasks/TASK_ID`. |
+| Gemini native image | `/v1beta/models/MODEL:generateContent` |
 | OpenAI video | `POST /v1/videos`, `GET /v1/videos/TASK_ID`, and `GET /v1/videos/TASK_ID/content` |
 | APIMaster video | `POST /v1/videos/generations` or `POST /v1/video/generations`. Query `GET /v1/video/generations/TASK_ID`. |
-| Volcengine Ark Seedance | `/api/v3/contents/generations/tasks` or `/apimaster/ark/contents/generations/tasks` and its task-ID query |
-| Kling text-to-video and image-to-video | `/apimaster/kling/v1/videos/text2video` or `image2video`, then the corresponding path with the task ID |
-| MiniMax-H3 V2 | `/apimaster/minimax/v2/video_generation` and `/apimaster/minimax/v2/query/video_generation/TASK_ID` |
-| xAI Grok Imagine Video 1.5 | `/apimaster/xai/v1/videos/generations` and `GET /apimaster/xai/v1/videos/REQUEST_ID` |
-| Alibaba Wan 3 | `/apimaster/wan/api/v1/services/aigc/video-generation/video-synthesis` and `/apimaster/wan/api/v1/tasks/TASK_ID` |
+| Volcengine Ark Seedance | `/api/v3/contents/generations/tasks` and its task-ID query |
+| Kling text-to-video and image-to-video | `/v1/videos/text2video` or `image2video`, then the corresponding path with the task ID |
+| MiniMax-H3 V2 | `/v2/video_generation` and `/v2/query/video_generation/TASK_ID` |
+| xAI Grok Imagine Video 1.5 | `/grok/v1/videos/generations` and `GET /grok/v1/videos/REQUEST_ID` |
+| Alibaba Wan 3 | `/api/v1/services/aigc/video-generation/video-synthesis` and `/api/v1/tasks/TASK_ID` |
 | Kling Image 4.0 | `/v1/kling/kling-image-4.0/image-generation`, `long-image-generation`, then `tasks/TASK_ID` |
-| Vidu Q4 | Official `/ent/v2/img2video`, `/ent/v2/reference2video`, then `/ent/v2/tasks/TASK_ID/creations`. The legacy prefix `/apimaster/vidu/ent/v2/` also exists. Q4 text-only and first/last-frame generation have no verified production result |
+| Vidu Q4 | Official `/ent/v2/img2video`, `/ent/v2/reference2video`, then `/ent/v2/tasks/TASK_ID/creations`. Q4 text-only and first/last-frame generation have no verified production result |
 
-For manufacturer SDKs, set the API base URL to the corresponding prefix on your New API gateway. For example, an Ark SDK can use https://gateway.example/apimaster/ark in place of its original Ark base URL. Clients use New API downstream keys for authentication. Supported fields depend on the APIMaster model. Manufacturer-only operations, such as xAI video extension, are outside the listed routes.
+## Polling tasks
+
+Use your own New API gateway and its API key. After an asynchronous image submission, read `data[0].task_id` and replace `TASK_ID` in the following paths.
+
+- `GET /v1/tasks/TASK_ID` returns New API task status. On success, the top-level `status` is `SUCCESS`.
+- `GET /v1/images/tasks/TASK_ID` returns the image result. When `data.status` is `completed`, read `data.result.images`.
+- For OpenAI video, use `GET /v1/videos/TASK_ID` and download from `GET /v1/videos/TASK_ID/content`.
+
+Existing `/apimaster/...` routes remain available. Clients reading the previous image result format can change just the path to `/v1/images/tasks/TASK_ID`. The built-in status endpoint has a different response format.
+
+Point Ark SDKs at `https://gateway.example/api/v3` and Grok video SDKs at `https://gateway.example/grok/v1`. Clients use New API downstream keys for authentication. Supported fields depend on the APIMaster model. Manufacturer-only operations, such as xAI video extension, are outside the listed routes.
 
     curl --fail-with-body 'https://gateway.example/v1/images/generations' \
       -H 'Authorization: Bearer sk-...' -H 'Content-Type: application/json' \
@@ -42,7 +52,7 @@ OpenAI image editing accepts multipart uploads. See the [APIMaster image API](ht
 
 ## Seedance references
 
-Submit a new review batch to `POST /v1/seedance2/private-avatar/assets`, then check `GET /apimaster/assets/reviews/TASK_ID`. Copy the returned reference into a supported video media field. New API verifies that the review task and generation request belong to the same downstream user and pins the upstream channel. Shared asset group browsing and owner verification remain APIMaster account operations.
+Submit a new review batch to `POST /v1/seedance2/private-avatar/assets`, then check `GET /v1/seedance2/private-avatar/assets/TASK_ID`. Copy the returned reference into a supported video media field. New API verifies that the review task and generation request belong to the same downstream user and pins the upstream channel. Shared asset group browsing and owner verification remain APIMaster account operations.
 
 ## Billing, retries and credentials
 

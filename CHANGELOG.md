@@ -1,15 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "apimasterai_apimaster"
-version: "1.2.0"
+version: "1.3.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
 
-## [1.2.0]
+## [1.3.0]
 
-### Changed
+### Added
 
-- Route media to the configured brand. Adapt Nano Banana 3 on the Gemini SDK path, Ark task creation and retrieval, Vidu Q4 image/reference generation, MiniMax poll output and Kling Image 4.0 tasks. Register GPT Image 2.6 and Seedream 5.5.
+- Retrieve asynchronous image and Midjourney results at `GET /v1/images/tasks/TASK_ID` and Seedance asset reviews at `GET /v1/seedance2/private-avatar/assets/TASK_ID`.
+- Use Kling, MiniMax, Wan, Vidu and Grok video routes without the `/apimaster` prefix. Existing routes remain available.

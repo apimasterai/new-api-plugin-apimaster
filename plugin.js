@@ -9,7 +9,7 @@ export const meta = {
     "en": "Chat, image and video generation through APIMaster",
     "zh-CN": "通过 APIMaster 接入聊天、图片和视频生成"
   },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": {
     "name": "APIMaster",
     "url": "https://github.com/apimasterai"
@@ -112,6 +112,97 @@ export const meta = {
     }
   ],
   "routes": [
+    {
+      "method": "GET",
+      "path": "/v1/images/tasks/:task_id",
+      "type": "query",
+      "render": "queryTask"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/videos/text2video",
+      "type": "submit",
+      "decode": "klingText",
+      "render": "submitKling"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/videos/image2video",
+      "type": "submit",
+      "decode": "klingImage",
+      "render": "submitKling"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/videos/text2video/:task_id",
+      "type": "query",
+      "render": "queryKling"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/videos/image2video/:task_id",
+      "type": "query",
+      "render": "queryKling"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/seedance2/private-avatar/assets/:task_id",
+      "type": "query",
+      "render": "queryReview"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/video_generation",
+      "type": "submit",
+      "decode": "minimaxVideo",
+      "render": "submitMiniMax"
+    },
+    {
+      "method": "GET",
+      "path": "/v2/query/video_generation/:task_id",
+      "type": "query",
+      "render": "queryMiniMax"
+    },
+    {
+      "method": "POST",
+      "path": "/grok/v1/videos/generations",
+      "type": "submit",
+      "decode": "xaiVideo",
+      "render": "submitXAI"
+    },
+    {
+      "method": "GET",
+      "path": "/grok/v1/videos/:task_id",
+      "type": "query",
+      "render": "queryXAI"
+    },
+    {
+      "method": "POST",
+      "path": "/ent/v2/text2video",
+      "type": "submit",
+      "decode": "viduText",
+      "render": "submitVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/ent/v2/start-end2video",
+      "type": "submit",
+      "decode": "viduFrames",
+      "render": "submitVidu"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/services/aigc/video-generation/video-synthesis",
+      "type": "submit",
+      "decode": "wanVideo",
+      "render": "submitWan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tasks/:task_id",
+      "type": "query",
+      "render": "queryWan"
+    },
     {
       "method": "POST",
       "path": "/v1/images/generations/async",

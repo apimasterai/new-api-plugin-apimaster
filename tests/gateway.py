@@ -226,7 +226,14 @@ with open("runtime.log", "wb") as log:
         submitted = call(owner, "POST", "/v1/images/generations/async", json={**request, "model": "gemini-nano-banana-3"}).json()
         task = submitted["data"][0]["task_id"]
         assert "upstream" not in task
-        assert poll(owner, f"/apimaster/tasks/{task}", "completed")["result"]["images"][0]["url"]
+        status_path = f"/v1/tasks/{task}"
+        assert poll(owner, status_path, "SUCCESS")["task_id"] == task
+        image_path = f"/v1/images/tasks/{task}"
+        images = poll(owner, image_path, "completed")["result"]["images"]
+        assert images[0]["url"]
+        assert poll(owner, f"/apimaster/tasks/{task}", "completed")["result"]["images"] == images
+        for path in (status_path, image_path):
+            assert not call(other, "GET", path, expected=None).ok
         native_image = call(owner, "POST", "/apimaster/gemini/v1beta/models/gemini-3.1-flash-image-preview:generateContent",
                             json={"contents": [{"parts": [{"text": "kite"}]}],
                                   "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"imageSize": "2K", "aspectRatio": "1:1"}}}).json()
@@ -255,6 +262,13 @@ with open("runtime.log", "wb") as log:
             ("/apimaster/kling/v1/videos/text2video", {"model_name": "kling-v4", "prompt": "Birds"}, ("data", "task_id"), "/kling/v1/videos/text2video", "/apimaster/kling/v1/videos/text2video/{}", ("data", "task_status"), "succeed"),
             ("/apimaster/wan/api/v1/services/aigc/video-generation/video-synthesis", {"model": "wan3.0-video", "input": {"prompt": "Birds"}}, ("output", "task_id"), "/v1/videos/generations", "/apimaster/wan/api/v1/tasks/{}", ("output", "task_status"), "SUCCEEDED"),
         )
+        # Exercise SDK paths and the 1.2 aliases on the same gateway.
+        aliases = {"ark": "/api/v3", "minimax": "", "xai": "/grok", "vidu": "", "kling": "", "wan": ""}
+        for row in vendors:
+            if row[0].startswith("/apimaster/"):
+                family = row[0].split("/")[2]
+                prefix = "/apimaster/" + family
+                vendors += (tuple(v.replace(prefix, aliases[family]) if isinstance(v, str) else v for v in row),)
         def get_path(data, path):
             for key in path:
                 data = data[key]
@@ -278,8 +292,9 @@ with open("runtime.log", "wb") as log:
         review = call(owner, "POST", "/v1/seedance2/private-avatar/assets",
                       json={"model": "seedance-2.5", "assets": [{"url": "https://public.example/image.png"}]}).json()
         review_id = review["data"]["id"]
-        review_path = f"/apimaster/assets/reviews/{review_id}"
+        review_path = f"/v1/seedance2/private-avatar/assets/{review_id}"
         asset = poll(owner, review_path, "completed")["result"]["usable_assets"][0]["asset_url"]
+        assert poll(owner, f"/apimaster/assets/reviews/{review_id}", "completed")["result"]["usable_assets"][0]["asset_url"] == asset
         assert "private_upstream" not in asset
         assert not call(other, "GET", review_path, expected=None).ok
         before = len(calls)

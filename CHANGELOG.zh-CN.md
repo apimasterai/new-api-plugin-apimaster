@@ -1,13 +1,14 @@
 ---
 changelogVersion: 1
 plugin: "apimasterai_apimaster"
-version: "1.2.0"
+version: "1.3.0"
 locale: "zh-CN"
 ---
 # Changelog
 
-## [1.2.0]
+## [1.3.0]
 
-### Changed
+### Added
 
-- 图片和视频请求使用渠道配置的站点。适配 Nano Banana 3 的 Gemini 官方入口、Ark 创建和查询、Vidu Q4 图生及参考生视频、MiniMax 查询结果、可灵 Image 4.0 任务。新增 GPT Image 2.6 和 Seedream 5.5 模型 ID。
+- 通过 `GET /v1/images/tasks/TASK_ID` 获取异步图片和 Midjourney 结果，通过 `GET /v1/seedance2/private-avatar/assets/TASK_ID` 查询 Seedance 素材审核。
+- 可灵、MiniMax、Wan、Vidu 和 Grok 视频接口支持不带 `/apimaster` 的路径。旧路径继续可用。
