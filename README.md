@@ -54,6 +54,18 @@ OpenAI image editing accepts multipart uploads. See the [APIMaster image API](ht
 
 Submit a new review batch to `POST /v1/seedance2/private-avatar/assets`, then check `GET /v1/seedance2/private-avatar/assets/TASK_ID`. Copy the returned reference into a supported video media field. New API verifies that the review task and generation request belong to the same downstream user and pins the upstream channel. Shared asset group browsing and owner verification remain APIMaster account operations.
 
+## Image privacy and pricing
+
+Asynchronous image results use gateway artifacts only. Configure `TaskPublicAddress` or `ServerAddress` to point to your public gateway. Missing artifacts do not fall back to upstream URLs. Keep signed gateway links private.
+
+Use the [gateway controls and retest guide](https://github.com/apimasterai/new-api-plugin-apimaster/blob/v1.4.0/gateway/README.md) to disable legacy aliases with Nginx. The optional rc.52 host patch also supports a route switch, private error diagnostics, synchronous image proxying and masking upstream submission errors before plugin hooks. The unmodified synchronous OpenAI Images bridge may still return provider URLs.
+
+For image tasks, `image_resolution` is one of `1K`, `2K`, `4K`, `8K` or `unknown`. `image_resolution_source` is `requested`, `reported` or `unknown`. Explicit tiers take precedence over a matching long edge of 1024, 2048, 4096 or 8192 pixels. Pixel dimensions are available as `image_width` and `image_height` when supplied. New API overlays reported completion facts on the request. Missing facts retain the submitted values. The plugin does not measure image bytes. Mixed output tiers without a single reported tier use `unknown`.
+
+Existing prices remain unchanged. Set a plugin-specific task expression to bill by tier. The following example uses illustrative USD prices per image and a conservative fallback. Replace all rates and choose an unknown-tier policy appropriate for your model.
+
+    tier("image", u("image_count") * (u("image_resolution") == "1K" ? 0.02 : u("image_resolution") == "2K" ? 0.04 : u("image_resolution") == "4K" ? 0.08 : 0.16))
+
 ## Billing, retries and credentials
 
 Text billing uses the host's protocol accounting. For media prices in New API, `requests` counts work items, `image_count` counts requested or delivered images, `requested_seconds` records a positive explicit request duration, and `billable_seconds` is available only when APIMaster returns it on completion. Review submissions report zero work items. Configure the local models' prices or expressions to match your tariff. The channel credential's APIMaster wallet is billed independently.

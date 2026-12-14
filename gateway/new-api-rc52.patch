@@ -1,0 +1,255 @@
+diff --git a/common/apimaster_task_privacy.go b/common/apimaster_task_privacy.go
+new file mode 100644
+index 0000000..5469649
+--- /dev/null
++++ b/common/apimaster_task_privacy.go
+@@ -0,0 +1,68 @@
++package common
++
++import (
++	"os"
++	"regexp"
++	"strings"
++	"time"
++)
++
++const APIMasterTaskKey = "apimasterai_apimaster"
++
++var privateTaskValues = regexp.MustCompile(`(?i)https?://[^\s"<>]+|(?:bearer\s+|sk-)[a-z0-9._~+/=-]+|(?:api[_-]?key|access[_-]?token|password|signature|secret)\s*[:=]\s*[^\s,;]+`)
++
++// Keep diagnostics out of the public task reason and ordinary user logs.
++// Require an existing regular file in an administrator-controlled directory.
++func RecordPrivateTaskError(id, phase string, body any) {
++	path := os.Getenv("APIMASTER_ADMIN_ERROR_LOG")
++	if path == "" {
++		return
++	}
++	var message string
++	for depth := 0; depth < 6 && message == ""; depth++ {
++		switch v := body.(type) {
++		case string:
++			message = v
++		case map[string]any:
++			body = nil
++			for _, k := range []string{"error", "fail_reason", "message", "data", "task"} {
++				if v[k] != nil && v[k] != "" {
++					body = v[k]
++					break
++				}
++			}
++		case []any:
++			if len(v) == 0 {
++				return
++			}
++			body = v[0]
++		default:
++			return
++		}
++	}
++	if strings.TrimSpace(message) == "" {
++		return
++	}
++	message = privateTaskValues.ReplaceAllString(message, "[redacted]")
++	if len(message) > 1024 {
++		message = message[:1024]
++	}
++	entry, err := Marshal(map[string]any{"time": time.Now().UTC(), "task_id": id, "phase": phase, "message": message})
++	if err != nil {
++		return
++	}
++	st, err := os.Lstat(path)
++	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 {
++		return
++	}
++	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
++	if err != nil {
++		return
++	}
++	defer f.Close()
++	opened, err := f.Stat()
++	if err != nil || !os.SameFile(st, opened) || opened.Mode().Perm() != 0600 {
++		return
++	}
++	_, _ = f.Write(append(entry, '\n'))
++}
+diff --git a/common/apimaster_task_privacy_test.go b/common/apimaster_task_privacy_test.go
+new file mode 100644
+index 0000000..73d03e5
+--- /dev/null
++++ b/common/apimaster_task_privacy_test.go
+@@ -0,0 +1,29 @@
++package common
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestPrivateTaskDiagnostics(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "admin.jsonl")
++	t.Setenv("APIMASTER_ADMIN_ERROR_LOG", path)
++	if err := os.WriteFile(path, nil, 0600); err != nil {
++		t.Fatal(err)
++	}
++	RecordPrivateTaskError("task_1", "poll", map[string]any{"data": []any{map[string]any{"error": map[string]any{"message": "balance $5 https://example.test/x?signature=private Bearer abc.xyz sk-test"}}}})
++	entry, err := os.ReadFile(path)
++	if err != nil || !strings.Contains(string(entry), "balance $5") || strings.Contains(string(entry), "private") || strings.Contains(string(entry), "abc.xyz") || strings.Contains(string(entry), "sk-test") {
++		t.Fatal("diagnostic missing or unredacted")
++	}
++	if err := os.Chmod(path, 0644); err != nil {
++		t.Fatal(err)
++	}
++	RecordPrivateTaskError("task_2", "submit", "should not be logged")
++	after, err := os.ReadFile(path)
++	if err != nil || len(after) != len(entry) {
++		t.Fatal("wrote to non-private file")
++	}
++}
+diff --git a/controller/plugin_protocol_image.go b/controller/plugin_protocol_image.go
+index 92f6774..ee035b9 100644
+--- a/controller/plugin_protocol_image.go
++++ b/controller/plugin_protocol_image.go
+@@ -15,6 +15,7 @@ import (
+ 	"github.com/QuantumNous/new-api/model"
+ 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+ 	"github.com/QuantumNous/new-api/relay"
++	taskjsplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
+ 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+ 	"github.com/QuantumNous/new-api/relay/requestplugin"
+ 	"github.com/QuantumNous/new-api/relaykit/types"
+@@ -178,6 +179,27 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
+ 			item["b64_json"] = encoded
+ 		}
+ 	}
++	if pinned.Plugin.Meta.Key == common.APIMasterTaskKey {
++		artifacts, err := taskjsplugin.RendererArtifacts(pinned.Plugin, task, service.BuildTaskArtifactContentURL)
++		for i, entry := range data {
++			item, ok := entry.(map[string]any)
++			if !ok {
++				respondPluginProtocolError(c, 502, "artifact_unavailable", "Image unavailable")
++				return
++			}
++			if encoded, _ := item["b64_json"].(string); encoded != "" && (taskPluginImageResponseFormat(protocolRequest) == "b64_json" || item["url"] == nil) {
++				delete(item, "url")
++				continue
++			}
++			ref, _ := artifacts[fmt.Sprintf("image-%d", i)].(map[string]any)
++			url, _ := ref["url"].(string)
++			if err != nil || url == "" || !task.ResultRetrievable() {
++				respondPluginProtocolError(c, 502, "artifact_unavailable", "Image unavailable")
++				return
++			}
++			item["url"] = url
++		}
++	}
+ 	c.JSON(http.StatusOK, response)
+ }
+ 
+@@ -271,3 +293,35 @@ func respondTaskPluginImageError(c *gin.Context, taskErr *dto.TaskError) {
+ 		"code":    code,
+ 	}})
+ }
++
++// rc.52 normally discards inline image results. Preserve only URL sources
++// for the artifact downloader. Inline base64 bytes must never be persisted.
++func retainImageArtifactSources(c *gin.Context, task *model.Task) bool {
++	pinned, ok := common.GetContextKeyType[pluginruntime.PinnedEndpoint](c, pluginruntime.ContextKeyPinnedEndpoint)
++	if !ok || pinned.Plugin == nil || pinned.Plugin.Meta.Key != common.APIMasterTaskKey || pinned.Protocol != pluginruntime.ProtocolOpenAIImage || task.Status != model.TaskStatusSuccess {
++		return false
++	}
++	req, ok := common.GetContextKeyType[pluginruntime.ProtocolRequestContext](c, pluginruntime.ContextKeyProtocolRequest)
++	if !ok || taskPluginImageResponseFormat(req) == "b64_json" {
++		return false
++	}
++	var images struct {
++		Data []struct {
++			URL string `json:"url"`
++		} `json:"data"`
++	}
++	if common.Unmarshal(task.Data, &images) != nil || len(images.Data) == 0 {
++		return false
++	}
++	for _, item := range images.Data {
++		if !strings.HasPrefix(item.URL, "https://") {
++			return false
++		}
++	}
++	encoded, err := common.Marshal(images)
++	if err != nil {
++		return false
++	}
++	task.Data = encoded
++	return true
++}
+diff --git a/controller/relay.go b/controller/relay.go
+index c6156ce..057f321 100644
+--- a/controller/relay.go
++++ b/controller/relay.go
+@@ -834,7 +834,7 @@ func executeTaskSubmissionWith(
+ 	// need it in storage for polling and retrieval.
+ 	var insertOmits []string
+ 	immediateTerminal := result.Immediate != nil && (result.Immediate.Status == model.TaskStatusSuccess || result.Immediate.Status == model.TaskStatusFailure)
+-	if pluginruntime.DiscardsImmediateResult(c) {
++	if pluginruntime.DiscardsImmediateResult(c) && !retainImageArtifactSources(c, task) {
+ 		if immediateTerminal {
+ 			task.PrivateData.ResultDiscarded = true
+ 			insertOmits = append(insertOmits, "data")
+diff --git a/relay/channel/task/jsplugin/adaptor.go b/relay/channel/task/jsplugin/adaptor.go
+index adb5d39..8e6c8dc 100644
+--- a/relay/channel/task/jsplugin/adaptor.go
++++ b/relay/channel/task/jsplugin/adaptor.go
+@@ -558,6 +558,9 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
+ 	headers := make(map[string][]string, len(resp.Header))
+ 	maps.Copy(headers, resp.Header)
+ 	parsed, err := a.plugin.CallParseSubmitResponse(c.Request.Context(), a.submitContext(c, info), pluginkit.SubmitResponse{StatusCode: resp.StatusCode, Headers: headers, Body: responseBody})
++	if err != nil && a.plugin.Meta.Key == common.APIMasterTaskKey {
++		common.RecordPrivateTaskError(info.PublicTaskID, "submit", responseBody)
++	}
+ 	if errors.Is(err, pluginkit.ErrSubmitClientResponse) {
+ 		return nil, service.TaskErrorWrapperLocal(err, "plugin_submit_response_invalid", http.StatusBadGateway)
+ 	}
+@@ -962,6 +965,9 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, bod
+ 		CompletionTokens: positiveInt(parsed.CompletionTokens),
+ 		TotalTokens:      positiveInt(parsed.TotalTokens),
+ 	}
++	if task != nil && a.plugin.Meta.Key == common.APIMasterTaskKey && model.TaskStatus(parsed.Status) == model.TaskStatusFailure {
++		common.RecordPrivateTaskError(task.TaskID, "poll", input)
++	}
+ 	if pluginState := []byte(parsed.State); pluginState != nil {
+ 		if len(pluginState) > maxTaskPluginPersistedJSONBytes {
+ 			logger.LogWarn(context.Background(), common.LogText("task plugin %s rejected oversized poll state (%d bytes)", a.plugin.Meta.Key, len(pluginState)))
+diff --git a/relay/relay_task.go b/relay/relay_task.go
+index 513a832..384b9e4 100644
+--- a/relay/relay_task.go
++++ b/relay/relay_task.go
+@@ -391,6 +391,13 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
+ 	// or 202 Accepted, and parseSubmitResponse receives the exact status code.
+ 	if resp.StatusCode/100 != 2 {
+ 		responseBody, _ := io.ReadAll(resp.Body)
++		if pluginKey == common.APIMasterTaskKey {
++			var decoded any
++			if common.Unmarshal(responseBody, &decoded) == nil {
++				common.RecordPrivateTaskError(info.PublicTaskID, "submit_http", decoded)
++			}
++			responseBody = []byte("Generation failed")
++		}
+ 		return nil, service.TaskErrorWrapper(fmt.Errorf("%s", string(responseBody)), "fail_to_fetch_task", resp.StatusCode, common.UpstreamAddresses(c)...)
+ 	}
+ 
+diff --git a/router/plugin-router.go b/router/plugin-router.go
+index 36809e8..4514b4c 100644
+--- a/router/plugin-router.go
++++ b/router/plugin-router.go
+@@ -367,6 +367,10 @@ func (b *pluginGenerationBuilder) buildInnerEngine(generation *jsplugin.RoutingG
+ 
+ 	for _, group := range generation.RouteGroups() {
+ 		currentPlugin = group.Bindings[0].Plugin.Meta.Key
++		if os.Getenv("APIMASTER_DISABLE_LEGACY_ROUTES") == "1" &&
++			(strings.HasPrefix(group.GinPath, "/apimaster/") || strings.HasPrefix(group.GinPath, "/"+common.APIMasterTaskKey+"/apimaster/")) {
++			continue
++		}
+ 		b.registerRoute(engine, group, b.routeHandlers(generation, group))
+ 	}
+ 	currentPlugin = ""

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../plugin.js", import.meta.url), "utf8");
-const { buildSubmitRequest, buildQueryRequest, buildContentRequest, parseSubmitResponse,
+const { listArtifacts, buildSubmitRequest, buildQueryRequest, buildContentRequest, parseSubmitResponse,
   parseTaskResult, extractUsage, extractUsageOnComplete, native, protocols } =
   await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 
@@ -9,7 +9,7 @@ const base = { baseUrl: "https://apimaster.ai", authHeader: "Bearer test-upstrea
 const input = (value, extra = {}) => ({ ...extra, body: { kind: "json", value } });
 const drive = (intent, context = {}) => ({ ...base, ...intent, ...context });
 const generate = protocols.openai_image.decodeRequest(input({ model: "gpt-image-2", n: 2, response_format: "b64_json", prompt: "a tree" }));
-assert.deepEqual(extractUsage(generate), { requests: 1, image_count: 2 });
+assert.deepEqual(extractUsage(generate), { requests: 1, image_count: 2, image_resolution: "unknown", image_resolution_source: "unknown" });
 const json = buildSubmitRequest(drive(generate, { upstreamModel: "gpt-image-2.5-flare", requestHeaders: { Authorization: "Bearer untrusted", "Idempotency-Key": "caller" } }));
 assert.equal(json.url, "https://apimaster.ai/v1/images/generations");
 assert.equal(json.body.model, "gpt-image-2.5-flare");
@@ -37,11 +37,11 @@ const video = protocols.openai_video.decodeRequest(input({ model: "seedance-2.5"
 for (const [status, normalized] of Object.entries({ queued: "QUEUED", processing: "IN_PROGRESS", completed: "SUCCESS", failed: "FAILURE", constructor: "UNKNOWN", something_new: "UNKNOWN" })) {
   const result = parseTaskResult(video, { status, error: "Bad media https://private.example/download Bearer sk-secret" }, { status: 200 });
   assert.equal(result.status, normalized);
-  if (status === "failed") assert.equal(result.reason, "Bad media [URL] [credential]");
+  if (status === "failed") assert.equal(result.reason, "Generation failed");
 }
 assert.deepEqual(extractUsageOnComplete(video, { status: "SUCCESS" }, { billing: { billable_seconds: 7 } }), { requests: 1, billable_seconds: 7 });
 assert.deepEqual(extractUsageOnComplete(video, { status: "SUCCESS" }, { actual_time: 31 }), { requests: 1 });
-assert.throws(() => parseSubmitResponse(drive(video), { statusCode: 200, body: { data: [] } }), /valid APIMaster/);
+assert.throws(() => parseSubmitResponse(drive(video), { statusCode: 200, body: { data: [] } }), /valid model/);
 assert.equal(native.klingText(input({ model_name: "kling-v4", prompt: "test" })).model, "kling-v4");
 const ark = native.arkVideo(input({ model: "seedance-2.5", ratio: "16:9", content: [
   { type: "text", text: "Birds" },
@@ -114,7 +114,46 @@ assert.equal(converted.body.model, nano.model);
 assert.equal(converted.body.response_format, undefined);
 assert.equal(convertRequest(base, nano).nativeResponse, true);
 assert.throws(() => convertRequest(roma, {...nano, stream: true}), /non-streaming/);
-assert.equal(convertResponse(roma, {status: 429, body: '{"error":{"code":"limited","message":"slow down"}}'}).error.code, "limited");
+assert.equal(convertResponse(roma, {status: 429, body: '{"error":{"code":"limited","message":"slow down"}}'}).error.code, "generation_failed");
 const klingElement = id => drive(native.klingImageJob(input({contents: [{type: "element", element_id: id}]})));
 assert.throws(() => buildSubmitRequest(klingElement("task_private")), /public Kling preset/);
 assert.equal(buildSubmitRequest(klingElement("preset:42")).body.contents[0].element_id, "preset:42");
+
+const privateURL = "https://media.example/signed.png?signature=do-not-expose";
+const job = {task_id: "task_local", action: "image_async", status: "SUCCESS",
+  data: {result: {images: [{url: privateURL}, {url: privateURL + "2"}]}}};
+const refs = listArtifacts(job);
+assert.deepEqual(refs.map(ref => ref.key), ["image-0","image-1"]);
+const artifacts = Object.fromEntries(refs.map(ref => [ref.key, {...ref, url: "https://gateway.example/" + ref.key}]));
+const publicResult = native.queryTask({artifacts}, job);
+assert.deepEqual(publicResult.data.result.images.map(img => img.url), ["https://gateway.example/image-0", "https://gateway.example/image-1"]);
+assert.throws(() => native.queryTask({}, job), /artifact_not_found/);
+assert.throws(() => native.queryTask({artifacts: {"image-0":artifacts["image-0"]}}, job), /artifact_not_found/);
+assert.throws(() => native.queryTask({}, {...job, data:{images:[{b64_json:"AAAA"}]}}), /artifact_not_found/);
+assert.deepEqual(buildContentRequest({...base, ...job, artifactKey:"image-0"}), {url:privateURL, method:"GET", credentialless:true});
+assert.throws(() => buildContentRequest({...job,artifactKey:"image-9"}), /artifact_not_found/);
+const kJob = {...job,action:"kling_image_gen",data:{outputs:[{url:privateURL,watermark_url:privateURL}]}};
+assert.deepEqual(listArtifacts(kJob).map(ref=>ref.key), ["image-0","watermark-0"]);
+assert.ok(!JSON.stringify(native.queryKlingImage({artifacts},kJob)).includes("media.example"));
+const failureText = "Provider A APIMaster balance $5.25 " + privateURL;
+const failedJob = {...job,status:"FAILURE",fail_reason:failureText};
+assert.equal(native.queryTask({}, failedJob).data.error.message,"Generation failed");
+assert.equal(native.error({}, {httpStatus:502,message:failureText}).error.message,"Generation failed");
+assert.equal(parseTaskResult(job,{status:"failed", error:{code:"content_policy_violation",message:failureText}}, {statusCode:200}).reason,"Content policy violation");
+assert.deepEqual(listArtifacts(failedJob), []);
+for (const tier of ["1K","2K","4K","8K"]) {
+  const submitted = extractUsage({action:"image_async",requestBody:{data:{resolution:tier.toLowerCase(),n:2}}});
+  assert.equal(submitted.image_resolution,tier);
+  assert.equal(submitted.image_resolution_source,"requested");
+  const actual = extractUsageOnComplete(job,job,{...job.data,billing:{variant:tier}});
+  assert.equal(actual.image_resolution,tier);
+  assert.equal(actual.image_resolution_source,"reported");
+  assert.equal(actual.image_count,2);
+}
+const dims = extractUsage({action:"image_edit",requestBody:{data:{size:"2048x1024"}}});
+assert.deepEqual([dims.image_width,dims.image_height,dims.image_resolution],[2048,1024,"2K"]);
+assert.equal(extractUsageOnComplete(job,job,job.data).image_resolution,undefined);
+assert.equal(extractUsageOnComplete(job,job,{images:[{url:privateURL,resolution:"4K"},{url:privateURL,resolution:"2K"}]}).image_resolution,"unknown");
+const instant = parseSubmitResponse(drive(generate),{statusCode:200,body:{data:[{url:privateURL}],usage:{output_image_type:"8k"}}});
+assert.equal(extractUsageOnComplete(generate,instant.immediate,instant.taskData).image_resolution,"8K");
+console.log("PASS gateway-only task images, neutral errors and image tier billing");

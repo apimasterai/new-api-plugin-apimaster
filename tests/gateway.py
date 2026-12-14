@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 import secrets
+import sqlite3
 import ssl
 import subprocess
 import threading
@@ -22,9 +23,10 @@ MODELS = ["gpt-6.2-sol", "gpt-image-2", "seedance-2.5", "kling-v4", "claude-opus
 calls = []
 MODELS += ["gemini-nano-banana-3", "seedance-2.5-flash", "kling-image-4.0", "bge-m3"]
 ORIGIN = os.environ.get("TEST_ORIGIN", "https://apimaster.ai")
+strict = os.environ.get("APIMASTER_DISABLE_LEGACY_ROUTES") == "1"
 ids = itertools.count()
 tasks = {}
-image = {"data": [{"url": "https://apimaster.ai/results/image.png", "b64_json": "iVBORw0KGgo="}]}
+image = {"data": [{"url": ORIGIN + "/results/image.png?signature=PRIVATE", "b64_json": "iVBORw0KGgo="}]}
 
 
 class Upstream(BaseHTTPRequestHandler):
@@ -33,6 +35,14 @@ class Upstream(BaseHTTPRequestHandler):
 
     def serve(self):
         path = urlsplit(self.path).path
+        if path == "/results/image.png":
+            assert not self.headers.get("Authorization")
+            assert urlsplit(self.path).query == "signature=PRIVATE"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.end_headers()
+            self.wfile.write(b"fixture image")
+            return
         if self.headers.get("Authorization") != "Bearer " + KEY:
             self.send_error(401)
             return
@@ -57,6 +67,12 @@ class Upstream(BaseHTTPRequestHandler):
                 return
         if self.command == "POST" and path == "/v1/seedance2/private-avatar/assets" and not (self.headers.get("Idempotency-Key") or "").startswith("newapi-task_"):
             self.send_error(400, "fixture review key required")
+            return
+        if body.get("prompt") == "reject":
+            self.send_response(400)
+            self.send_header("Content-Type","application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error":{"message":"APIMaster balance $5.25 https://example.test/secret?signature=PRIVATE"}}')
             return
         if path == "/v1/models":
             result = {"object": "list", "data": [{"id": name, "object": "model"} for name in MODELS]}
@@ -103,7 +119,12 @@ class Upstream(BaseHTTPRequestHandler):
                 tasks[upstream_id] = {"task_id":upstream_id,"status":"completed","outputs":[{"type":"image","url":"https://media.example/result.png"}]}
                 result = {"task_id":upstream_id,"status":"submitted"}
             elif path.startswith("/v1/images/"):
-                tasks[upstream_id] = {"data": {"task_id": upstream_id, "status": "succeeded", "result": {"images": image["data"]}}}
+                data = {"task_id": upstream_id, "status": "succeeded",
+                        "billing": {"resolution": "4K" if body.get("prompt") == "upgrade" else "1K"},
+                        "result": {"images": [{"url": ORIGIN + "/results/image.png?signature=PRIVATE"}]}}
+                if body.get("prompt") == "failure":
+                    data.update(status="failed", error={"message": "APIMaster balance $23.45 https://example.test/secret?signature=PRIVATE"})
+                tasks[upstream_id] = {"data": data}
                 result = {"code": 200, "data": [{"task_id": upstream_id, "status": "submitted"}]}
             else:
                 tasks[upstream_id] = {"id": upstream_id, "status": "completed", "billing": {"billable_seconds": 5}}
@@ -187,6 +208,10 @@ with open("runtime.log", "wb") as log:
         assert installed["meta"]["key"] == PLUGIN
         for key in ("ModelRatio", "ModelPrice"):
             manage(admin, "PUT", "/api/option/", json={"key": key, "value": json.dumps({model: 1 for model in MODELS})})
+        manage(admin, "PUT", "/api/option/", json={"key": "TaskPublicAddress", "value": "https://gateway.example"})
+        expr = 'u("image_resolution") == "4K" ? tier("large", u("image_count") * 0.08) : tier("standard", u("image_count") * 0.02)'
+        manage(admin, "PUT", "/api/option/", json={"key": "billing_setting.plugin_billing_expr",
+               "value": json.dumps({PLUGIN + "::gemini-nano-banana-3": expr})})
         channel = {"type": 61, "name": "APIMaster test", "status": 1, "group": "default", "models": ",".join(MODELS),
                    "key": KEY, "base_url": ORIGIN, "setting": json.dumps({"task_plugin_key": PLUGIN})}
         manage(admin, "POST", "/api/channel/", json={"mode": "single", "channel": channel})
@@ -221,25 +246,64 @@ with open("runtime.log", "wb") as log:
         for format_name, field in (("url", "url"), ("b64_json", "b64_json")):
             result = call(owner, "POST", "/v1/images/generations", json={**request, "response_format": format_name}).json()
             assert result["data"][0][field]
+            if strict:
+                if field == "url":
+                    signed = urlsplit(result["data"][0][field])
+                    assert signed.hostname == "gateway.example" and "/artifacts/image-0/" in signed.path
+                    assert requests.get(ROOT + signed.path + "?" + signed.query, timeout=8).content == b"fixture image"
+                else:
+                    assert "url" not in result["data"][0]
         result = call(owner, "POST", "/v1/images/edits", data=request, files={"image": ("fixture.png", b"fixture image", "image/png")}).json()
         assert result["data"][0]["url"] and b"fixture image" in calls[-1][3]
-        submitted = call(owner, "POST", "/v1/images/generations/async", json={**request, "model": "gemini-nano-banana-3"}).json()
+        def async_job(prompt, resolution):
+            return call(owner, "POST", "/v1/images/generations/async", json={
+                "prompt": prompt, "resolution": resolution, "model": "gemini-nano-banana-3"}).json()
+        submitted = async_job("paper kite", "1K")
+        upgraded = async_job("upgrade", "2K")["data"][0]["task_id"]
+        failure = async_job("failure", "1K")["data"][0]["task_id"]
         task = submitted["data"][0]["task_id"]
         assert "upstream" not in task
         status_path = f"/v1/tasks/{task}"
         assert poll(owner, status_path, "SUCCESS")["task_id"] == task
         image_path = f"/v1/images/tasks/{task}"
         images = poll(owner, image_path, "completed")["result"]["images"]
-        assert images[0]["url"]
-        assert poll(owner, f"/apimaster/tasks/{task}", "completed")["result"]["images"] == images
+        url = urlsplit(images[0]["url"])
+        assert url.hostname == "gateway.example" and "PRIVATE" not in url.query
+        assert url.path == f"/v1/tasks/{task}/artifacts/image-0/content"
+        assert requests.get(ROOT + url.path + "?" + url.query, timeout=8).content == b"fixture image"
+        assert not requests.get(ROOT + url.path, timeout=8).ok
+        assert poll(owner, f"/v1/tasks/{upgraded}", "SUCCESS")
+        failed = poll(owner, f"/v1/tasks/{failure}", "FAILURE")
+        assert failed["fail_reason"] == "Generation failed", failed["fail_reason"]
+        assert poll(owner, f"/v1/images/tasks/{failure}", "failed")["error"]["message"] == "Generation failed"
+        with sqlite3.connect("runtime.db") as db:
+            charges = [db.execute("select quota from tasks where task_id=?", (tid,)).fetchone()[0] for tid in (task, upgraded)]
+        assert charges == [10000, 40000], charges
+        print("PASS signed gateway image, neutral failure, 1K and 2K-to-4K settlement", flush=True)
+        if strict:
+            for prefix in ("", "/" + PLUGIN):
+                assert not call(owner, "GET", f"{prefix}/apimaster/tasks/{task}", expected=None).ok
+        cases = [("/v1/images/generations/async", "gemini-nano-banana-3")]
+        if strict:
+            cases.append(("/v1/images/generations", "gpt-image-2"))
+        for path, model in cases:
+            rejected = call(owner, "POST", path, expected=None, json={"model": model, "prompt": "reject"})
+            assert not rejected.ok and all(word not in rejected.text for word in ("APIMaster", "5.25", "PRIVATE"))
+        if strict:
+            diagnostics = Path("admin.jsonl").read_text()
+            assert "$23.45" in diagnostics and "$5.25" in diagnostics and "PRIVATE" not in diagnostics
+            print("PASS private diagnostics, synchronous images and disabled legacy aliases", flush=True)
+        else:
+            assert urlsplit(poll(owner, f"/apimaster/tasks/{task}", "completed")["result"]["images"][0]["url"]).path == url.path
         for path in (status_path, image_path):
             assert not call(other, "GET", path, expected=None).ok
-        native_image = call(owner, "POST", "/apimaster/gemini/v1beta/models/gemini-3.1-flash-image-preview:generateContent",
-                            json={"contents": [{"parts": [{"text": "kite"}]}],
-                                  "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"imageSize": "2K", "aspectRatio": "1:1"}}}).json()
-        parts = native_image["candidates"][0]["content"]["parts"]
-        assert parts[0]["inlineData"]["mimeType"] == "image/png"
-        assert any(c[2].get("resolution") == "2K" for c in calls)
+        if not strict:
+            native_image = call(owner, "POST", "/apimaster/gemini/v1beta/models/gemini-3.1-flash-image-preview:generateContent",
+                                json={"contents": [{"parts": [{"text": "kite"}]}],
+                                      "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"imageSize": "2K", "aspectRatio": "1:1"}}}).json()
+            parts = native_image["candidates"][0]["content"]["parts"]
+            assert parts[0]["inlineData"]["mimeType"] == "image/png"
+            assert any(c[2].get("resolution") == "2K" for c in calls)
         print("PASS image URL, base64, multipart, async query and Gemini native images", flush=True)
 
         params = {"model": "seedance-2.5", "prompt": "paper kite", "duration": 5}
@@ -269,6 +333,8 @@ with open("runtime.log", "wb") as log:
                 family = row[0].split("/")[2]
                 prefix = "/apimaster/" + family
                 vendors += (tuple(v.replace(prefix, aliases[family]) if isinstance(v, str) else v for v in row),)
+        if strict:
+            vendors = [row for row in vendors if not row[0].startswith("/apimaster/")]
         def get_path(data, path):
             for key in path:
                 data = data[key]
@@ -294,7 +360,8 @@ with open("runtime.log", "wb") as log:
         review_id = review["data"]["id"]
         review_path = f"/v1/seedance2/private-avatar/assets/{review_id}"
         asset = poll(owner, review_path, "completed")["result"]["usable_assets"][0]["asset_url"]
-        assert poll(owner, f"/apimaster/assets/reviews/{review_id}", "completed")["result"]["usable_assets"][0]["asset_url"] == asset
+        if not strict:
+            assert poll(owner, f"/apimaster/assets/reviews/{review_id}", "completed")["result"]["usable_assets"][0]["asset_url"] == asset
         assert "private_upstream" not in asset
         assert not call(other, "GET", review_path, expected=None).ok
         before = len(calls)

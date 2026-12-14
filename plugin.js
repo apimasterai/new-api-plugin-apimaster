@@ -9,7 +9,7 @@ export const meta = {
     "en": "Chat, image and video generation through APIMaster",
     "zh-CN": "通过 APIMaster 接入聊天、图片和视频生成"
   },
-  "version": "1.3.0",
+  "version": "1.4.0",
   "author": {
     "name": "APIMaster",
     "url": "https://github.com/apimasterai"
@@ -443,6 +443,16 @@ export const meta = {
       "unit": "count",
       "unitLabel": "request"
     },
+    "image_resolution": {
+      "enum": ["1K", "2K", "4K", "8K", "unknown"],
+      "description": "Reported output tier, or requested tier when the result omits it"
+    },
+    "image_resolution_source": {
+      "enum": ["requested", "reported", "unknown"],
+      "description": "Origin of the current image tier"
+    },
+    "image_width": { "type": "number", "unit": "count", "unitLabel": "pixel" },
+    "image_height": { "type": "number", "unit": "count", "unitLabel": "pixel" },
     "image_count": {
       "type": "number",
       "unit": "count",
@@ -481,10 +491,10 @@ export function convertRequest(ctx, request) {
   if (apiOrigin(ctx) !== "https://api.romaapi.com") {
     return { body: request.body, nativeResponse: true };
   }
-  if (request.stream) throw new Error("RomaAPI Nano Banana 3 supports non-streaming image generation");
+  if (request.stream) throw new Error("This model supports non-streaming image generation");
   const contents = request.body?.contents;
   if (!Array.isArray(contents) || contents.length !== 1 || (contents[0]?.role && contents[0].role !== "user")) {
-    throw new Error("RomaAPI image generation requires one user turn with optional references");
+    throw new Error("Image generation requires one user turn with optional references");
   }
   const intent = geminiImage({
     params: { operation: request.model + ":generateContent" },
@@ -500,7 +510,7 @@ export function convertResponse(ctx, response) {
   if (response.status < 200 || response.status >= 300) {
     let details;
     try { details = JSON.parse(response.body); } catch { details = {}; }
-    return { error: { status: response.status, message: safeReason(details), code: details.error?.code } };
+    return { error: { status: response.status, message: safeReason(details), code: "generation_failed" } };
   }
   const body = JSON.parse(response.body);
   return { body: native.geminiImageResult(ctx, { data: body }) };
@@ -540,7 +550,7 @@ function requireObject(value) {
 
 function identifier(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) || value.includes("..")) {
-    throw new Error("A valid APIMaster model or task ID is required");
+    throw new Error("A valid model or task ID is required");
   }
   return value;
 }
@@ -623,7 +633,7 @@ function approvedAssets(body) {
 
 function credentials(ctx, json) {
   const value = typeof ctx.apiKey === "string" && ctx.apiKey ? "Bearer " + ctx.apiKey : ctx.authHeader;
-  if (typeof value !== "string" || !/^Bearer [^\s]+$/.test(value)) throw new Error("An APIMaster API key is required");
+  if (typeof value !== "string" || !/^Bearer [^\s]+$/.test(value)) throw new Error("A channel API key is required");
   const headers = { Authorization: value };
   if (json) headers["Content-Type"] = "application/json";
   return headers;
@@ -727,11 +737,15 @@ function taskInfo(body) {
   return videoInfo(body);
 }
 
+// Do not forward upstream text or arbitrary provider codes to clients.
 function safeReason(data) {
-  const error = data.error || data.fail_reason || data.message;
-  const message = error && typeof error === "object" ? error.message : error;
-  if (typeof message !== "string" || !message) return "APIMaster task failed";
-  return message.replace(/https?:\/\/[^\s"<>]+/gi, "[URL]").replace(/\b(?:Bearer\s+|sk-)[A-Za-z0-9_-]+/gi, "[credential]").slice(0, 400);
+  const err = data?.error || data?.fail_reason || data?.message;
+  const code = err?.code || data?.code;
+  if (["content_policy_violation", "content_filter", "unsafe_content"].includes(code) ||
+      err === "Content policy violation") return "Content policy violation";
+  if (["invalid_request", "invalid_parameter", "invalid_argument"].includes(code) ||
+      err === "Invalid request parameters") return "Invalid request parameters";
+  return "Generation failed";
 }
 
 function klingOutputs(body) {
@@ -781,7 +795,7 @@ function progress(value) {
 
 export function buildSubmitRequest(ctx) {
   const path = Object.prototype.hasOwnProperty.call(paths, ctx.action) && paths[ctx.action];
-  if (!path) throw new Error("Unsupported APIMaster operation");
+  if (!path) throw new Error("Unsupported operation");
   const payload = requireObject(ctx.requestBody);
   const data = translateAssets(clean(requireObject(payload.data)), ctx.originTasks || []);
   if (ctx.action.startsWith("kling_image_") && Array.isArray(data.contents)) {
@@ -832,10 +846,10 @@ export function parseSubmitResponse(ctx, response) {
     return { taskId: identifier(data.task_id || body.task_id || data.id), taskData: { status: normalizeStatus(data.status || data.state || body.status) } };
   }
   const entries = imageEntries(body);
-  if (!entries.length) throw new Error("APIMaster returned no images");
+  if (!entries.length) throw new Error("Generation returned no images");
   return {
     taskId: identifier(ctx.publicTaskId),
-    taskData: { data: entries },
+    taskData: { data: entries, ...storedImageSpec(body) },
     immediate: { status: "SUCCESS", progress: "100%" },
   };
 }
@@ -856,11 +870,61 @@ export function parseTaskResult(ctx, body, response) {
   const status = normalizeStatus(data.status || data.state);
   if (status === "FAILURE") return { status, reason: safeReason(data) };
   if (status === "SUCCESS") {
-    if (ctx.action !== "review" && !videoActions.includes(ctx.action) && !(ctx.action.startsWith("kling_image_") ? klingOutputs(body) : imageEntries(body)).length) return { status: "FAILURE", reason: "APIMaster returned no images" };
+    if (ctx.action !== "review" && !videoActions.includes(ctx.action) && !(ctx.action.startsWith("kling_image_") ? klingOutputs(body) : imageEntries(body)).length) return { status: "FAILURE", reason: "Generation returned no images" };
     return { status, progress: "100%" };
   }
   const percent = progress(data.progress);
   return percent ? { status, progress: percent } : { status };
+}
+
+// An explicit price tier wins over geometry. Never infer a tier by rounding
+// an arbitrary aspect ratio or by inspecting a reference image.
+function imageSpec(record) {
+  if (!record || typeof record !== "object") return {};
+  const raw = record.image_resolution ?? record.resolution ?? record.output_image_type ??
+    record.image_size ?? record.imageSize ?? record.variant ?? record.size;
+  const text = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  const pair = /^(\d{1,5})\s*X\s*(\d{1,5})$/.exec(String(record.size || raw || "").trim().toUpperCase());
+  const width = Number(pair ? pair[1] : record.width);
+  const height = Number(pair ? pair[2] : record.height);
+  const facts = {};
+  if ([width, height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 65535)) {
+    facts.image_width = width;
+    facts.image_height = height;
+    const edge = Math.max(width, height);
+    if ([1024, 2048, 4096, 8192].includes(edge)) facts.image_resolution = edge / 1024 + "K";
+  }
+  if (/^[1248]K$/.test(text)) facts.image_resolution = text;
+  if (text === "UNKNOWN") facts.image_resolution = "unknown";
+  return facts;
+}
+
+function requestSpec(data) {
+  const facts = { ...imageSpec(data.settings), ...imageSpec(data.parameters),
+    ...imageSpec(data.generationConfig?.imageConfig), ...imageSpec(data) };
+  return { image_resolution: "unknown", ...facts,
+    image_resolution_source: facts.image_resolution ? "requested" : "unknown" };
+}
+
+function outputSpec(body) {
+  const data = taskInfo(body);
+  const outputs = Array.isArray(body?.data) ? body.data : (data.result?.images || data.outputs || data.images || []);
+  const specs = Array.isArray(outputs) ? outputs.map(imageSpec) : [];
+  const common = {};
+  for (const key of ["image_width", "image_height", "image_resolution"]) {
+    if (specs.length && specs[0][key] && specs.every(item => item[key] === specs[0][key])) common[key] = specs[0][key];
+  }
+  const envelope = Array.isArray(body?.data) ? {} : data;
+  const facts = { ...common, ...imageSpec(body), ...imageSpec(envelope), ...imageSpec(envelope.result),
+    ...imageSpec(envelope.usage), ...imageSpec(body?.usage), ...imageSpec(envelope.billing), ...imageSpec(body?.billing) };
+  if (!facts.image_resolution && specs.some(item => item.image_resolution)) facts.image_resolution = "unknown";
+  if (facts.image_resolution) facts.image_resolution_source = facts.image_resolution === "unknown" ? "unknown" : "reported";
+  return facts;
+}
+
+function storedImageSpec(body) {
+  const facts = outputSpec(body);
+  return { resolution: facts.image_resolution, width: facts.image_width, height: facts.image_height };
 }
 
 export function extractUsage(ctx) {
@@ -873,17 +937,17 @@ export function extractUsage(ctx) {
   if (ctx.action === "midjourney") {
     const count = data.repeat === undefined ? 1 : Number(data.repeat);
     if (!Number.isSafeInteger(count) || count < 1 || count > 40) throw new Error("repeat must be 1 to 40");
-    return { requests: count };
+    return { requests: count, ...requestSpec(data) };
   }
   if (ctx.action.startsWith("kling_image_")) {
     const settings = data.settings || {};
     const count = ctx.action === "kling_image_long" ? 1 : settings.result_type === "series" ? (settings.series_amount === "auto" ? 10 : settings.series_amount ?? 4) : settings.n ?? 1;
     if (!Number.isSafeInteger(count) || count < 1 || count > 10) throw new Error("Invalid Kling image count");
-    return { requests: 1, image_count: count };
+    return { requests: 1, image_count: count, ...requestSpec(data) };
   }
   const count = data.n === undefined ? 1 : Number(data.n);
   if (!Number.isSafeInteger(count) || count < 1) throw new Error("n must be a positive whole number");
-  return { requests: 1, image_count: count };
+  return { requests: 1, image_count: count, ...requestSpec(data) };
 }
 
 export function extractUsageOnComplete(ctx, result, body) {
@@ -892,9 +956,9 @@ export function extractUsageOnComplete(ctx, result, body) {
   if (ctx.action === "midjourney") {
     const tasks = body && body.tasks;
     const count = Array.isArray(tasks) ? tasks.filter(task => normalizeStatus(task.status) === "SUCCESS").length : 1;
-    return { requests: count, image_count: imageEntries(body).length };
+    return { requests: count, image_count: imageEntries(body).length, ...outputSpec(body) };
   }
-  if (!videoActions.includes(ctx.action)) return { requests: 1, image_count: ctx.action.startsWith("kling_image_") ? klingOutputs(body).length : imageEntries(body).length };
+  if (!videoActions.includes(ctx.action)) return { requests: 1, image_count: ctx.action.startsWith("kling_image_") ? klingOutputs(body).length : imageEntries(body).length, ...outputSpec(body) };
   const data = taskInfo(body);
   const seconds = data.billing && data.billing.billable_seconds;
   return typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? { requests: 1, billable_seconds: seconds } : { requests: 1 };
@@ -907,9 +971,43 @@ export function extractUsageOnSubmit(ctx, body) {
   return null;
 }
 
+// Source URLs are private. Only the host can mint a usable public URL.
+function imageSources(task) {
+  const kling = (task.action || "").startsWith("kling_image_");
+  const entries = kling ? klingOutputs(task.data) : imageEntries(task.data);
+  const sources = [];
+  entries.forEach((item, index) => {
+    if (item.url) sources.push({ key: "image-" + index, url: item.url });
+    if (item.watermark_url) sources.push({ key: "watermark-" + index, url: item.watermark_url });
+  });
+  return sources;
+}
+
+function projectedImages(ctx, task, kling = false) {
+  const entries = kling ? klingOutputs(task.data) : imageEntries(task.data);
+  const projected = [];
+  for (let i = 0; i < entries.length; i++) {
+    const artifact = ctx.artifacts?.["image-" + i];
+    if (artifact?.type !== "image" || !artifact.url) throw new Error("artifact_not_found");
+    const item = { url: artifact.url };
+    if (kling) {
+      item.type = "image";
+      if (/^[a-zA-Z0-9_-]{1,128}$/.test(String(entries[i].group_id ?? ""))) item.group_id = entries[i].group_id;
+      const watermark = ctx.artifacts?.["watermark-" + i];
+      if (watermark?.type === "image" && watermark.url) item.watermark_url = watermark.url;
+    }
+    projected.push(item);
+  }
+  if (!projected.length) throw new Error("artifact_not_found");
+  return projected;
+}
+
 export function listArtifacts(task) {
   if (["vidu_image", "vidu_ref"].includes(task.action)) return [];
-  if (!videoActions.includes(task.action) || task.status !== "SUCCESS") return [];
+  if (task.status !== "SUCCESS" || task.action === "review") return [];
+  if (!videoActions.includes(task.action)) {
+    return imageSources(task).map(item => ({ key: item.key, type: "image" }));
+  }
   const data = taskInfo(task.data);
   const files = [{ key: "video", type: "video" }];
   if (typeof data.last_frame_url === "string" && data.last_frame_url) files.push({ key: "last-frame", type: "image" });
@@ -918,6 +1016,11 @@ export function listArtifacts(task) {
 
 export function buildContentRequest(ctx) {
   const action = ctx.artifactKey;
+  if (/^(image|watermark)-[0-9]+$/.test(action)) {
+    const item = imageSources(ctx).find(entry => entry.key === action);
+    if (!item) throw new Error("artifact_not_found");
+    return { url: item.url, method: "GET", credentialless: true };
+  }
   if (action !== "video" && action !== "last-frame") throw new Error("Unknown artifact");
   const suffix = action === "video" ? "content" : "last-frame";
   return { url: apiOrigin(ctx) + "/v1/videos/" + identifier(ctx.upstreamTaskId) + "/" + suffix, method: "GET", headers: credentials(ctx, false) };
@@ -952,7 +1055,7 @@ function arkPayload(ctx) {
   };
   const declaredModel = identifier(body.model);
   const model = Object.prototype.hasOwnProperty.call(aliases, declaredModel) ? aliases[declaredModel] : declaredModel;
-  if (!/^seedance-2\.(0(?:-fast|-mini)?|5(?:-flash)?)$/.test(model)) throw new Error("This Ark model does not have a verified APIMaster mapping");
+  if (!/^seedance-2\.(0(?:-fast|-mini)?|5(?:-flash)?)$/.test(model)) throw new Error("This Ark model does not have a supported mapping");
   const fields = { ...body, model, aspect_ratio: body.ratio };
   delete fields.content;
   delete fields.ratio;
@@ -981,9 +1084,9 @@ function klingPayload(ctx, action) {
 
 function xaiPayload(ctx) {
   const body = clean(requireObject(ctx.body && ctx.body.value));
-  if (body.model !== "grok-imagine-video-1.5") throw new Error("This xAI model does not have a verified APIMaster mapping");
+  if (body.model !== "grok-imagine-video-1.5") throw new Error("This xAI model does not have a supported mapping");
   const { model, prompt, duration, resolution, aspect_ratio, image, ...options } = body;
-  if (Object.keys(options).length) throw new Error("This xAI video option is not supported by the APIMaster endpoint");
+  if (Object.keys(options).length) throw new Error("This xAI video option is not supported by this endpoint");
   const fields = { model, prompt, duration, resolution, aspect_ratio };
   if (image) {
     if (!outputURL(requireObject(image).url)) throw new Error("The xAI reference image requires a public HTTPS URL");
@@ -997,7 +1100,7 @@ function viduPayload(ctx, action) {
   if (typeof body.model !== "string") throw new Error("A Vidu model is required");
   if (["viduq4", "viduq4-preview"].includes(body.model)) body.model = "vidu-video-q4-preview";
   if (body.images !== undefined) validateMedia(body.images);
-  if (body.model !== "vidu-video-q4-preview") throw new Error("This Vidu model does not have a verified APIMaster mapping");
+  if (body.model !== "vidu-video-q4-preview") throw new Error("This Vidu model does not have a supported mapping");
   if (action === "generate" || action === "referenceGenerate") {
     if (action === "generate" && (!Array.isArray(body.images) || body.images.length !== 1)) throw new Error("Image-to-video requires one starting image");
     if (action === "referenceGenerate" && !body.images?.length && !body.subjects?.length) throw new Error("Reference-to-video requires images or subjects");
@@ -1038,7 +1141,7 @@ function geminiImage(ctx) {
     "gemini-nano-banana-3": "gemini-nano-banana-3",
     "gemini-nano-banana-2.1": "gemini-nano-banana-2.1",
   };
-  if (!Object.prototype.hasOwnProperty.call(aliases, match[1])) throw new Error("This Gemini image model does not have a verified APIMaster mapping");
+  if (!Object.prototype.hasOwnProperty.call(aliases, match[1])) throw new Error("This Gemini image model does not have a supported mapping");
   const body = clean(requireObject(ctx.body && ctx.body.value));
   const { contents, generationConfig = {}, ...options } = body;
   if (Object.keys(options).length || !Array.isArray(contents) || !contents.length) {
@@ -1099,12 +1202,17 @@ export const protocols = {
 };
 
 export const native = {
+  error(_ctx, error) {
+    const message = error.httpStatus === 404 ? "Task not found" :
+      error.httpStatus === 429 ? "Too many requests" : safeReason(error);
+    return { error: { code: "task_error", message } };
+  },
   klingImageJob(ctx) { return decode({...ctx, model: "kling-image-4.0"}, "kling_image_gen"); },
   klingLong(ctx) { return decode({...ctx, model: "kling-image-4.0"}, "kling_image_long"); },
   submitKlingImage(_ctx, task) { return {task_id: task.task_id, status: statusForClient(task.status)}; },
   queryKlingImage(ctx, task) {
     if (!task) return readQuery(ctx);
-    return {task_id: task.task_id, object: "image", model: "kling-image-4.0", status: statusForClient(task.status), outputs: klingOutputs(task.data), error: task.status === "FAILURE" ? {message: safeReason(task)} : undefined};
+    return {task_id: task.task_id, object: "image", model: "kling-image-4.0", status: statusForClient(task.status), outputs: task.status === "SUCCESS" ? projectedImages(ctx, task, true) : [], error: task.status === "FAILURE" ? {message: safeReason(task)} : undefined};
   },
   generateImage(ctx) { return decode(ctx, "image_async"); },
   editImage(ctx) { return decode(ctx, "image_edit_async"); },
@@ -1128,10 +1236,10 @@ export const native = {
     const images = imageEntries(task.data);
     const candidates = images.map((image, index) => {
       const mimeType = image.b64_json ? geminiImageMime(image.b64_json) : "";
-      if (!mimeType) throw new Error("APIMaster returned an unsupported Gemini image format");
+      if (!mimeType) throw new Error("Generation returned an unsupported Gemini image format");
       return { index, content: { role: "model", parts: [{ inlineData: { mimeType, data: image.b64_json } }] }, finishReason: "STOP" };
     });
-    if (!candidates.length) throw new Error("APIMaster returned no Gemini image data");
+    if (!candidates.length) throw new Error("Generation returned no Gemini image data");
     return { candidates };
   },
   minimaxVideo(ctx) {
@@ -1193,7 +1301,7 @@ export const native = {
         url: item.url, cover_url: outputURL(item.cover_url) || undefined,
       }));
       const state = { SUCCESS: "success", FAILURE: "failed", IN_PROGRESS: "processing" }[task.status] || "queueing";
-      return { task_id: task.task_id, state, creations, err_code: data.err_code };
+      return { task_id: task.task_id, state, creations, err_code: task.status === "FAILURE" ? "generation_failed" : undefined };
     }
     const result = clientVideo(ctx, task);
     const state = { SUCCESS: "success", FAILURE: "failed", IN_PROGRESS: "processing" }[task.status] || "queueing";
@@ -1206,7 +1314,7 @@ export const native = {
     const data = { task_id: task.task_id, status: statusForClient(task.status), progress: task.progress };
     if (task.status === "SUCCESS") {
       if (ctx.artifacts && ctx.artifacts.video) Object.assign(data, clientVideo(ctx, task));
-      else data.result = { images: imageEntries(task.data) };
+      else data.result = { images: projectedImages(ctx, task) };
     }
     if (task.status === "FAILURE") data.error = { message: safeReason({ fail_reason: task.fail_reason }) };
     return { data };

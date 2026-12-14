@@ -33,6 +33,18 @@ Nano Banana 3 支持从 Gemini 官方路径生成图片。Ark 和 Vidu 的部分
 
 提交 `POST /v1/seedance2/private-avatar/assets`，再查询 `GET /v1/seedance2/private-avatar/assets/TASK_ID`。审核通过后，复制返回的素材引用到视频请求。New API 会确认素材审核任务和视频请求属于同一个下游用户，并使用审核时的渠道。上游素材库浏览和本人验证仍由 APIMaster 账号管理。
 
+## 图片隐私与分档计费
+
+异步图片只返回 New API 网关签名链接。请将 `TaskPublicAddress` 或备用的 `ServerAddress` 配置为网关对外地址。缺少文件时不会回退到上游 URL。签名链接可直接下载，请妥善保管。
+
+原版网关可以通过 [Nginx 配置](https://github.com/apimasterai/new-api-plugin-apimaster/blob/v1.4.0/gateway/disable-legacy.nginx.conf) 禁用旧路径。要通过环境变量关闭旧路径、记录管理员私有诊断、代理同步图片和处理插件执行前的上游 HTTP 报错，请参考[可选网关补丁和验收说明](https://github.com/apimasterai/new-api-plugin-apimaster/blob/v1.4.0/gateway/README.md)。未安装补丁时，同步 OpenAI 图片接口仍可能返回上游地址。
+
+图片任务新增 `image_resolution`，可取 `1K`、`2K`、`4K`、`8K` 或 `unknown`。来源 `image_resolution_source` 分为请求值 `requested`、回执值 `reported` 和未知 `unknown`。优先采用明确规格，也可按长边恰好为 1024、2048、4096 或 8192 像素识别。已提供的宽高记入 `image_width`、`image_height`。结算时上游回执覆盖请求值，缺少回执字段时保留原值，不读取图片字节推算。混合规格且无统一档位时按未知处理。
+
+原价格配置不变。按需为具体模型配置插件计费表达式。以下为每张图片的美元示例价，8K 和未知规格均按示例最高价处理，请按实际业务调整。
+
+    tier("image", u("image_count") * (u("image_resolution") == "1K" ? 0.02 : u("image_resolution") == "2K" ? 0.04 : u("image_resolution") == "4K" ? 0.08 : 0.16))
+
 ## 计费和安全
 
 文本由 New API 按协议用量计费。媒体按模型配置本地价格或用量表达式。`requests` 记录工作项数，`image_count` 记录请求或实际图片数，`requested_seconds` 记录显式的正数请求时长，`billable_seconds` 取自 APIMaster 的结算结果。素材审核记录零工作项。上游费用由 APIMaster 渠道凭据对应的账户结算。
